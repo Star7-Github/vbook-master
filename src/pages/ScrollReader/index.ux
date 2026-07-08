@@ -2615,9 +2615,26 @@
       if (this.isLoading && !this.currentPageText) return
       const simplePath = `internal://files/book_${this.bookId}.json`
       const meta = this.buildProgressMeta()
-      const text = JSON.stringify(meta)
-      file.writeText({ uri: simplePath, text: text })
-      file.writeText({ uri: 'internal://files/recent_reader.json', text: text })
+      const writeMerged = (oldText) => {
+        let old = {}
+        try {
+          old = oldText ? JSON.parse(oldText) || {} : {}
+        } catch (e) {
+          old = {}
+        }
+        // 合并进旧 meta：读书只应更新进度，不能把 isOffline(已下载完整)
+        // 及 importAt 等已有字段冲掉
+        const merged = Object.assign({}, old, meta)
+        merged.isOffline = old.isOffline === true
+        const text = JSON.stringify(merged)
+        file.writeText({ uri: simplePath, text: text })
+        file.writeText({ uri: 'internal://files/recent_reader.json', text: text })
+      }
+      file.readText({
+        uri: simplePath,
+        success: (res) => writeMerged(res && res.text),
+        fail: () => writeMerged(null),
+      })
     },
   }
 </script>
