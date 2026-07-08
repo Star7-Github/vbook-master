@@ -112,23 +112,18 @@
         color: '#3399ff',
         icon: '/assets/images/more.png',
       },
-      currentTime: '00:00',
       downloadTask: null,
       recentBook: null,
     },
     onInit() {
       console.log('首页菜单 初始化')
       this.pollTimer = null
-      this.clockTimer = null
       this._homeActive = true
       this._recentLoadId = 0
       this._recentScanTimer = null
-      this.updateTime()
     },
     onShow() {
       this._homeActive = true
-      this.updateTime()
-      this.startClock()
       this.startPolling()
       this.loadRecentBook()
     },
@@ -136,34 +131,13 @@
       this._homeActive = false
       this._recentLoadId = (this._recentLoadId || 0) + 1
       this.clearRecentScanTimer()
-      this.stopClock()
       if (this.pollTimer) clearInterval(this.pollTimer)
     },
     onDestroy() {
       this._homeActive = false
       this._recentLoadId = (this._recentLoadId || 0) + 1
       this.clearRecentScanTimer()
-      this.stopClock()
       if (this.pollTimer) clearInterval(this.pollTimer)
-    },
-    updateTime() {
-      const now = new Date()
-      const h = now.getHours()
-      const m = now.getMinutes()
-      this.currentTime =
-        (h < 10 ? '0' + h : '' + h) + ':' + (m < 10 ? '0' + m : '' + m)
-    },
-    startClock() {
-      if (this.clockTimer) clearInterval(this.clockTimer)
-      this.clockTimer = setInterval(() => {
-        this.updateTime()
-      }, 30000)
-    },
-    stopClock() {
-      if (this.clockTimer) {
-        clearInterval(this.clockTimer)
-        this.clockTimer = null
-      }
     },
     startPolling() {
       if (!this.$app || !this.$app.$def || !this.$app.$def.getRunningTask)
@@ -344,11 +318,7 @@
       })
     },
     navigateTo(path) {
-      if (path === '/pages/Reader') {
-        router.push({ uri: '/pages/Bookshelf' })
-      } else {
-        router.push({ uri: path })
-      }
+      router.push({ uri: path })
     },
   }
 </script>

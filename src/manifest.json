@@ -64,15 +64,8 @@
       "pages/BookDetail": {
         "component": "index"
       },
-      "pages/Reader": {
-        "launchMode": "singleTask",
-        "component": "index"
-      },
       "pages/ScrollReader": {
         "launchMode": "singleTask",
-        "component": "index"
-      },
-      "pages/Jump": {
         "component": "index"
       },
       "pages/Settings": {
@@ -82,9 +75,6 @@
         "component": "index"
       },
       "pages/Catalog": {
-        "component": "index"
-      },
-      "pages/Bookshelf/delAlert": {
         "component": "index"
       },
       "pages/inputNum": {

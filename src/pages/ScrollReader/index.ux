@@ -91,58 +91,6 @@
       </swiper>
 
       <scroll
-        if="{{!isLoading && !trueScrollBeta && false && readerBodyVisible && activeScrollSlot == 0}}"
-        id="pageScrollA"
-        class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
-        scroll-y="true"
-        bounces="false"
-        touch-focusable="true"
-        rotation-sensitivity="2"
-        scroll-top="{{ scrollTop }}"
-        onscroll="handleScrollA"
-        onscrollbottom="handleScrollBottomA"
-        onlongpress="handleLongPress"
-        @touchstart="handleTouchStart"
-        @touchmove="handleTouchMove"
-        @touchend="handleTouchEnd"
-        @touchcancel="handleTouchCancel"
-        style="background-color: {{readerStyle.bgColor}}">
-        <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
-          <text
-            class="page-text"
-            style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
-            {{ currentPageText }}
-          </text>
-        </div>
-      </scroll>
-
-      <scroll
-        if="{{!isLoading && !trueScrollBeta && false && readerBodyVisible && activeScrollSlot == 1}}"
-        id="pageScrollB"
-        class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
-        scroll-y="true"
-        bounces="false"
-        touch-focusable="true"
-        rotation-sensitivity="2"
-        scroll-top="{{ scrollTop }}"
-        onscroll="handleScrollB"
-        onscrollbottom="handleScrollBottomB"
-        onlongpress="handleLongPress"
-        @touchstart="handleTouchStart"
-        @touchmove="handleTouchMove"
-        @touchend="handleTouchEnd"
-        @touchcancel="handleTouchCancel"
-        style="background-color: {{readerStyle.bgColor}}">
-        <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
-          <text
-            class="page-text"
-            style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
-            {{ currentPageText }}
-          </text>
-        </div>
-      </scroll>
-
-      <scroll
         if="{{!isLoading && trueScrollBeta && readerBodyVisible && activeScrollSlot == 0}}"
         id="pageScrollTrueA"
         class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
