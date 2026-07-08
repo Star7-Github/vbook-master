@@ -365,12 +365,20 @@
 
     const chaptersMeta = []
 
+    const now = Date.now()
     const bookMeta = {
       id: book.id,
       name: book.name,
       chapterCount: book.chapterCount,
       currentChapter: 0,
       isOffline: false,
+      importAt: now,
+      lastReadAt: now,
+      updatedAt: now,
+      progressMode: 'chunk',
+      chunkPageIndex: 0,
+      pageIndex: 0,
+      pageStartByte: 0,
       chapters: chaptersMeta,
     }
     const metaFileName = `book_${book.id}.json`
@@ -480,6 +488,7 @@
       task.status = 'done'
       setScreenOn(false)
       bookMeta.isOffline = true
+      bookMeta.updatedAt = Date.now()
       await new Promise((r) => {
         file.writeText({
           uri: `internal://files/${metaFileName}`,
@@ -572,6 +581,7 @@
         setScreenOn(false)
         if (totalFail === 0) {
           bookMeta.isOffline = true
+          bookMeta.updatedAt = Date.now()
           await new Promise((r) => {
             file.writeText({
               uri: `internal://files/${metaFileName}`,
@@ -665,6 +675,7 @@
     const allFail = totalFail + fetchFailCount
     if (allFail === 0) {
       bookMeta.isOffline = true
+      bookMeta.updatedAt = Date.now()
       await new Promise((r) => {
         file.writeText({
           uri: `internal://files/${metaFileName}`,

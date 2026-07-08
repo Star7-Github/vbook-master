@@ -1,5 +1,7 @@
 <template>
-  <div class="toast-wrapper {{show ? 'toast-fade-in' : 'toast-fade-out'}}" if="{{show}}">
+  <div
+    class="toast-wrapper {{show ? 'toast-fade-in' : 'toast-fade-out'}}"
+    if="{{show}}">
     <div class="toast-box">
       <text class="toast-message">{{ msg }}</text>
     </div>
@@ -7,17 +9,18 @@
 </template>
 
 <script>
+  // @ts-nocheck
   export default {
     props: {
       show: {
         type: Boolean,
-        default: false
+        default: false,
       },
       msg: {
         type: String,
-        default: ''
-      }
-    }
+        default: '',
+      },
+    },
   }
 </script>
 
@@ -33,7 +36,7 @@
   }
 
   .toast-box {
-    background-color: #3A3A3C;
+    background-color: #3a3a3c;
     border-radius: 40px;
     padding: 18px 40px;
     flex-direction: row;
@@ -49,13 +52,23 @@
   }
 
   @keyframes toastFadeIn {
-    from { opacity: 0; transform: translateY(20px); }
-    to { opacity: 1; transform: translateY(0); }
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 
   @keyframes toastFadeOut {
-    from { opacity: 1; }
-    to { opacity: 0; }
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
   }
 
   .toast-fade-in {

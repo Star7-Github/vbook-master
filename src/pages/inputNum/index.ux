@@ -40,7 +40,6 @@
 <script>
   import router from '@blueos.app.appmanager.router'
   import prompt from '@blueos.window.prompt'
-  import storage from '@blueos.storage.storage'
   export default {
     data: {
       pageTitle: '',
@@ -88,16 +87,7 @@
       }
     },
     getReaderUri(callback) {
-      storage.get({
-        key: 'reader_settings',
-        success: (data) => {
-          try {
-            const s = JSON.parse(data)
-            callback(s.readMode === 'scroll' ? '/pages/ScrollReader' : '/pages/Reader')
-          } catch (e) { callback('/pages/Reader') }
-        },
-        fail: () => { callback('/pages/Reader') },
-      })
+      callback('/pages/ScrollReader')
     },
     back() {
       router.back()

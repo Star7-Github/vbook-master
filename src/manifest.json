@@ -1,8 +1,8 @@
 {
-  "package": "com.yyh.vbook",
+  "package": "com.yyh.vbook.demo",
   "name": "简阅",
-  "versionName": "1.1.2",
-  "versionCode": 16,
+  "versionName": "1.1.3",
+  "versionCode": 17,
   "appCategory": [
     "other"
   ],
@@ -10,6 +10,9 @@
   "features": [
     {
       "name": "blueos.app.appmanager.router"
+    },
+    {
+      "name": "blueos.app.router"
     },
     {
       "name": "blueos.storage.file"

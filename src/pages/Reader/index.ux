@@ -1,122 +1,75 @@
 <template>
   <stack
+    onlongpress="handleLongPress"
     style="background-color: {{readerStyle.bgColor}}; width: 100%; height: 100%;">
-    <!-- 主布局，垂直排列，流式占位避免重叠 -->
-    <div
-      class="reader-container"
-      style="flex-direction: column; width: 100%; height: 100%">
-      <div
-        if="{{isLoading}}"
-        class="wrapper loading"
-        style="
-          flex: 1;
-          justify-content: center;
-          align-items: center;
-          flex-direction: column;
-        ">
+    <div class="reader-shell">
+      <div if="{{!isLoading}}" class="hud-top">
+        <text style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
+      </div>
+      <div if="{{isLoading}}" class="reader-loading">
         <vw-loading></vw-loading>
-        <text style="color: {{readerStyle.dimColor}}; margin-top: 20px;">
-          加载中...
-        </text>
+        <text style="color: {{readerStyle.dimColor}};">加载中...</text>
       </div>
-
-      <!-- 圆表：顶部弧形区显示时间 -->
-      <div
-        if="{{!isLoading && $device.deviceType == 'watch-round'}}"
-        style="
-          height: 25px;
-          margin-top: 5px;
-          width: 100%;
-          justify-content: center;
-          align-items: center;
-        ">
-        <text style="color: {{readerStyle.dimColor}}; font-size: 20px;">
-          {{ currentTime }}
-        </text>
-      </div>
-
-      <!-- 顶部状态栏：章节标题 -->
-      <div
+      <swiper
         if="{{!isLoading}}"
-        style="height: {{$device.deviceType == 'watch-round' ? '35px' : '50px'}}; margin-top: {{$device.deviceType == 'watch-round' ? '0' : '15px'}}; width: 100%; justify-content: center; align-items: center; padding: 0 {{$device.deviceType == 'watch-round' ? '80px' : '40px'}};">
-        <text
-          style="color: {{readerStyle.dimColor}}; font-size: 22px; text-overflow: ellipsis; lines: 1;">
-          {{ title }}
-        </text>
-      </div>
-
-      <!-- 内容区，点击翻页 + 可滚动 -->
+        id="pageSwipe"
+        class="page-swiper"
+        index="{{swipeIndex}}"
+        indicator="false"
+        scrollbar="false"
+        enableswipe="true"
+        touch-focusable="false"
+        effect="scroll"
+        onchange="handlePageSwipeChange"
+        @rotation="handleReaderCrownRotation"
+        onlongpress="handleLongPress"
+        style="background-color: {{readerStyle.bgColor}}">
+        <div
+          id="readerPageContent"
+          class="swipe-pane page-content {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+          touch-focusable="true"
+          @rotation="handleReaderCrownRotation"
+          @touchstart="onContentTouchStart"
+          @touchend="onContentTouchEnd"
+          @touchcancel="onContentTouchCancel">
+          <text
+            class="page-text"
+            style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}};">
+            {{ currentPageText }}
+          </text>
+        </div>
+        <div class="swipe-pane" style="background-color: {{readerStyle.bgColor}}"></div>
+      </swiper>
       <div
-        if="{{!isLoading}}"
+        if="{{!isLoading && false}}"
+        id="readerPageContent"
+        class="page-content {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+        touch-focusable="true"
+        @rotation="handleReaderCrownRotation"
         @touchstart="onContentTouchStart"
         @touchend="onContentTouchEnd"
-        style="flex: 1; flex-direction: column; justify-content: flex-start">
-        <list style="flex: 1; width: 100%" scrollbar="false">
-          <list-item type="content" class="content-list-item">
-            <text
-              style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}};">
-              {{ pages[currentPageIdx] || '' }}
-            </text>
-          </list-item>
-        </list>
-      </div>
-
-      <!-- 章节导航按钮 (常驻显示) -->
-      <div
-        if="{{!isLoading}}"
-        style="
-          height: 50px;
-          width: 100%;
-          justify-content: center;
-          align-items: center;
-          padding: 0 10px;
-        ">
-        <div
-          @click="prevChapter"
-          style="background-color: {{readerStyle.cardBgColor}}; height: 44px; padding: 0 15px; border-radius: 22px; margin: 0 5px;">
-          <text style="color: {{readerStyle.dimColor}}; font-size: 22px; line-height: 44px; text-align: center;">
-            上一章
-          </text>
-        </div>
-        <div
-          @click="openCatalog"
-          style="background-color: {{readerStyle.cardBgColor}}; height: 44px; padding: 0 15px; border-radius: 22px; margin: 0 5px;">
-          <text style="color: {{readerStyle.dimColor}}; font-size: 22px; line-height: 44px; text-align: center;">
-            目录
-          </text>
-        </div>
-        <div
-          @click="nextChapter"
-          style="background-color: {{readerStyle.cardBgColor}}; height: 44px; padding: 0 15px; border-radius: 22px; margin: 0 5px;">
-          <text style="color: {{readerStyle.dimColor}}; font-size: 22px; line-height: 44px; text-align: center;">
-            下一章
-          </text>
-        </div>
-      </div>
-
-      <!-- 底部状态栏 -->
-      <div
-        if="{{!isLoading}}"
-        style="height: {{$device.deviceType == 'watch-round' ? '25px' : '28px'}}; width: 100%; justify-content: {{$device.deviceType == 'watch-round' ? 'center' : 'space-around'}}; align-items: center; padding: 0 {{$device.deviceType == 'watch-round' ? '65px' : '30px'}};">
-        <!-- 方表显示时间，圆表时间已在顶部 -->
+        @touchcancel="onContentTouchCancel">
         <text
-          if="{{$device.deviceType != 'watch-round'}}"
-          style="color: {{readerStyle.dimColor}}; font-size: 20px;">
-          {{ currentTime }}
-        </text>
-        <text
-          style="color: {{readerStyle.dimColor}}; font-size: 20px; margin-left: {{$device.deviceType == 'watch-round' ? '10px' : '0px'}}; margin-right: {{$device.deviceType == 'watch-round' ? '10px' : '0px'}};">
-          {{ currentPageIdx + 1 }}/{{ pages.length }}
-        </text>
-        <text
-          style="color: {{readerStyle.dimColor}}; font-size: 20px; margin-left: {{$device.deviceType == 'watch-round' ? '10px' : '0px'}}; margin-right: {{$device.deviceType == 'watch-round' ? '10px' : '0px'}};">
-          {{ currentChapter + 1 }}/{{ totalChapters }}章
+          class="page-text"
+          style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}};">
+          {{ currentPageText }}
         </text>
       </div>
-      <!-- 底部占位空间 -->
-      <div
-        if="{{!isLoading}}"
-        style="height: {{$device.deviceType == 'watch-round' ? '15px' : '0px'}};" />
+      <div if="{{!isLoading}}" class="hud-bottom" @click="openCatalog">
+        <text style="color: {{readerStyle.dimColor}}">
+          第 {{ currentChapter + 1 }}/{{ totalChapters }} 章
+        </text>
+      </div>
+    </div>
+    <div if="{{showReadTip}}" class="tip-mask" @click="closeReadTip">
+      <div class="tip-panel" @click="stopEvent">
+        <text class="tip-title">翻页阅读</text>
+        <text class="tip-line">点击左右边缘翻页</text>
+        <text class="tip-line">长按屏幕打开目录</text>
+        <div class="tip-button" @click="closeReadTip">
+          <text>知道了</text>
+        </div>
+      </div>
     </div>
   </stack>
 </template>
@@ -128,6 +81,9 @@
   import storage from '@blueos.storage.storage'
   import prompt from '@blueos.window.prompt'
   import device from '@system.device'
+  import { utf8Decode, safeChunkDecode } from '../../utils/utf8.js'
+
+  const READ_CHUNK_BYTES = 9 * 1024
 
   export default {
     data: {
@@ -142,16 +98,29 @@
       title: '',
       chapterTitle: '',
       pages: [],
+      currentPageText: '',
       currentPageIdx: 0,
+      swipeIndex: 0,
       showMenu: false,
-      currentTime: '12:00',
-      timeUpdater: null,
 
       currentChapter: 0,
       totalChapters: 0,
       curParaIdx: 0, // 以前代表段落，现在代表百分比 0-100
       isLoading: false,
+      showReadTip: false,
+      currentTime: '00:00',
+      autoPage: false,
+      autoPageMs: 5000,
+      swipePageTurn: true,
       lastChapterText: '', // 缓存当前章节原始文本，用于字号变化后重新分页
+      _chapterText: '', // 累计读取的章节文本
+      _filePath: '', // 当前章节文件路径
+      _filePos: 0, // 文件读取位置
+      _processedChars: 0, // 已分页处理的字符位置
+      _autoPageTimer: null,
+      _autoPageResumeTimer: null,
+      _saveTimer: null,
+      _clockTimer: null,
 
       // Reading Style defaults
       readerStyle: {
@@ -165,6 +134,7 @@
     },
     onRefresh(query) {
       console.log('Reader onRefresh (singleTask)', JSON.stringify(query))
+      this.lockGestureQuit()
       this.bookId = query.bookId || this.bookId
       this.bookName = query.bookName || this.bookName
       this.chapterIndex =
@@ -177,15 +147,19 @@
       this.title = this.bookName || '书名'
       this.isLoading = true
       this.pages = []
+      this.currentPageText = []
       this.currentPageIdx = 0
+      this.swipeIndex = 0
       this.curParaIdx = 0
       this.showMenu = false
+      this.stopAutoPage()
       this.chapterTitles = []
       this.loadChapterTitles()
       this.loadChapter(this.currentChapter)
     },
     onInit() {
       console.log('阅读器 初始化', this.bookId, this.chapterIndex)
+      this.lockGestureQuit()
 
       this.title = this.bookName || '书名'
       this.currentChapter = Number(this.chapterIndex) || 0
@@ -205,9 +179,10 @@
         console.log('device.getInfoSync 失败，使用默认尺寸')
       }
 
-      this.updateTime()
-      this.startUpdateTime()
       this.loadChapterTitles()
+      this.showFirstReadTip()
+      this.updateTime()
+      this.startClock()
 
       // 必须等待配置加载（字号、行高）完毕后再执行分页！否则分页计算字数会出错
       this.loadReaderSettings(() => {
@@ -227,30 +202,50 @@
         }
       })
     },
+    onReady() {
+      this.focusReaderContent(80)
+    },
     onShow() {
+      this.lockGestureQuit()
+      this.updateTime()
+      this.startClock()
+      if (this._openingCatalog) {
+        this._openingCatalog = false
+        this.focusReaderContent(520)
+        this.resumeAutoPage(900)
+        return
+      }
+      this.focusReaderContent(80)
       const oldFz = this.readerStyle.fontSize
       const oldLh = this.readerStyle.lineHeight
       this.loadReaderSettings(() => {
-        // 字号或行高变了 → 必须用新参数重新分页
         if (
           (this.readerStyle.fontSize !== oldFz ||
             this.readerStyle.lineHeight !== oldLh) &&
           this.lastChapterText
         ) {
-          console.log(
-            `字号变化 ${oldFz} → ${this.readerStyle.fontSize}，重新分页`
-          )
-          // 记住当前阅读百分比位置
-          const pct =
-            this.pages.length > 1
-              ? this.currentPageIdx / (this.pages.length - 1)
-              : 0
-          this.paginateChapter(this.lastChapterText)
-          // 恢复到接近的位置
-          this.currentPageIdx = Math.round(pct * (this.pages.length - 1))
+          var pct = this.pages.length > 1
+            ? this.currentPageIdx / (this.pages.length - 1) : 0
+          this._savedPct = pct
+
+          if (this._filePath) {
+            this._paginateId = (this._paginateId || 0) + 1
+            this._chapterText = ''
+            this._filePos = 0
+            this._processedChars = 0
+            this._loadMoreSaved = -1
+            this._loadingMore = false
+            this._slowPaginate = false
+            this._readFirstChunk()
+          } else {
+            this.paginateChapter(this.lastChapterText)
+            this.currentPageIdx = Math.round(pct * (this.pages.length - 1))
+            this.scheduleAutoPage()
+          }
+        } else {
+          this.scheduleAutoPage()
         }
       })
-      this.startUpdateTime()
       if (this.isLoading) {
         setTimeout(() => {
           if (this.isLoading) {
@@ -260,30 +255,109 @@
       }
     },
     onHide() {
-      this.saveProgress()
-      this.stopUpdateTime()
+      this.unlockGestureQuit()
+      this.stopAutoPage()
+      this.stopClock()
+      this.flushProgressSave()
     },
     onDestroy() {
-      this.saveProgress()
-      this.stopUpdateTime()
-    },
-    startUpdateTime() {
-      if (this.timeUpdater) return
-      this.timeUpdater = setInterval(() => {
-        this.updateTime()
-      }, 1000)
-    },
-    stopUpdateTime() {
-      if (this.timeUpdater) {
-        clearInterval(this.timeUpdater)
-        this.timeUpdater = null
-      }
+      this.unlockGestureQuit()
+      this.stopAutoPage()
+      this.stopClock()
+      this.flushProgressSave()
     },
     updateTime() {
       const now = new Date()
       const hours = now.getHours().toString().padStart(2, '0')
       const minutes = now.getMinutes().toString().padStart(2, '0')
       this.currentTime = `${hours}:${minutes}`
+    },
+    startClock() {
+      if (this._clockTimer) return
+      this._clockTimer = setInterval(() => {
+        this.updateTime()
+      }, 30000)
+    },
+    stopClock() {
+      if (this._clockTimer) {
+        clearInterval(this._clockTimer)
+        this._clockTimer = null
+      }
+    },
+    lockGestureQuit() {
+      try {
+        if (this.$page && this.$page.setStopGestureQuit) {
+          this.$page.setStopGestureQuit(0)
+        }
+      } catch (e) {}
+    },
+    unlockGestureQuit() {
+      try {
+        if (this.$page && this.$page.setStopGestureQuit) {
+          this.$page.setStopGestureQuit(0)
+        }
+      } catch (e) {}
+    },
+    focusReaderContent(delay) {
+      const run = () => {
+        const el = this.$element && this.$element('readerPageContent')
+        if (el && el.requestFocus) {
+          try {
+            el.requestFocus(true)
+          } catch (e) {}
+        }
+      }
+      if (delay) setTimeout(run, delay)
+      else run()
+    },
+    handleReaderCrownRotation() {
+      this._ignoreSwipeChangeUntil = Date.now() + 500
+      this.resetPageSwipe()
+      this.focusReaderContent(0)
+    },
+    resetPageSwipe() {
+      this.swipeIndex = 0
+      const el = this.$element && this.$element('pageSwipe')
+      if (el && el.swipeTo) {
+        try {
+          el.swipeTo({ index: 0, behavior: 'instant' })
+        } catch (e) {}
+      }
+      this.focusReaderContent(30)
+    },
+    getSwipeEventIndex(evt) {
+      if (!evt) return 0
+      if (evt.index != null) return Number(evt.index)
+      if (evt.currentIndex != null) return Number(evt.currentIndex)
+      if (evt.detail && evt.detail.index != null) return Number(evt.detail.index)
+      return 0
+    },
+    handlePageSwipeChange(evt) {
+      const index = this.getSwipeEventIndex(evt)
+      if (this._swiperResetting) {
+        if (index === 0) this._swiperResetting = false
+        return
+      }
+      if (index === 0) return
+      if (Date.now() < (this._ignoreSwipeChangeUntil || 0)) {
+        this.resetPageSwipe()
+        this.focusReaderContent(0)
+        return
+      }
+
+      this._swiperResetting = true
+      this.resetPageSwipe()
+
+      if (!this.isLoading && !this.showReadTip) {
+        this.pauseAutoPage()
+        this.nextPage()
+      }
+
+      setTimeout(() => {
+        this._swiperResetting = false
+        this.resetPageSwipe()
+      }, 80)
+      this.resumeAutoPage(700)
     },
     loadReaderSettings(callback) {
       storage.get({
@@ -293,8 +367,12 @@
             try {
               const settings = JSON.parse(data)
               const theme = settings.theme || 'dark'
+              const readMode = settings.readMode || 'page'
               this.readerStyle.fontSize = settings.fontSize || 36
               this.readerStyle.lineHeight = settings.lineHeight || 54
+              this.autoPage = readMode === 'page' && !!settings.autoPage
+              this.autoPageMs = this.normalizeMs(settings.autoPageMs, 5000, 1500, 30000)
+              this.swipePageTurn = true
 
               if (theme === 'light') {
                 this.readerStyle.bgColor = '#ffffff'
@@ -314,12 +392,72 @@
               }
             } catch (e) {}
           }
+          if (!this.autoPage) this.stopAutoPage()
           if (callback) callback()
         },
         fail: () => {
           if (callback) callback()
         },
       })
+    },
+    normalizeMs(value, fallback, min, max) {
+      let next = Number(value) || fallback
+      next = Math.round(next / 100) * 100
+      if (next < min) next = min
+      if (next > max) next = max
+      return next
+    },
+    clearAutoPageTimer() {
+      if (this._autoPageTimer) {
+        clearTimeout(this._autoPageTimer)
+        this._autoPageTimer = null
+      }
+    },
+    stopAutoPage() {
+      this.clearAutoPageTimer()
+      if (this._autoPageResumeTimer) {
+        clearTimeout(this._autoPageResumeTimer)
+        this._autoPageResumeTimer = null
+      }
+    },
+    scheduleAutoPage(delay) {
+      this.clearAutoPageTimer()
+      if (!this.autoPage || this.isLoading || this.showReadTip) return
+
+      const wait = delay || this.autoPageMs
+      this._autoPageTimer = setTimeout(() => {
+        this._autoPageTimer = null
+        if (!this.autoPage || this.isLoading || this.showReadTip) return
+        if (this.autoPageStep()) this.scheduleAutoPage()
+      }, wait)
+    },
+    autoPageStep() {
+      if (
+        this.totalChapters > 0 &&
+        this.currentChapter >= this.totalChapters - 1 &&
+        this.currentPageIdx >= this.pages.length - 1 &&
+        !this._loadingMore
+      ) {
+        this.stopAutoPage()
+        return false
+      }
+      this.nextPage()
+      return true
+    },
+    pauseAutoPage() {
+      this.clearAutoPageTimer()
+      if (this._autoPageResumeTimer) {
+        clearTimeout(this._autoPageResumeTimer)
+        this._autoPageResumeTimer = null
+      }
+    },
+    resumeAutoPage(delay) {
+      if (!this.autoPage) return
+      if (this._autoPageResumeTimer) clearTimeout(this._autoPageResumeTimer)
+      this._autoPageResumeTimer = setTimeout(() => {
+        this._autoPageResumeTimer = null
+        this.scheduleAutoPage()
+      }, delay || 600)
     },
     loadChapterTitles() {
       const metaUri = `internal://files/book_${this.bookId}.json`
@@ -350,52 +488,83 @@
     loadChapter(index) {
       this.isLoading = true
       this.pages = []
+      this.currentPageText = []
+      this._chapterText = ''
+      this._filePos = 0
+      this._processedChars = 0
+      this.lastChapterText = ''
       this.updateTitle(index)
 
       const dirPath = `internal://files/book_data_${this.bookId}`
-      const localPath = `${dirPath}/${index}.txt`
+      this._filePath = `${dirPath}/${index}.txt`
 
-      file.readText({
-        uri: localPath,
-        success: (res) => {
-          this.paginateChapter(res.text)
+      this._readFirstChunk()
+    },
+    _readFirstChunk() {
+      var self = this
+      self._loadMoreSaved = -1
+      self._loadingMore = false
+      self._slowPaginate = false
+      var CHUNK = READ_CHUNK_BYTES
+      file.readArrayBuffer({
+        uri: self._filePath,
+        position: 0,
+        length: CHUNK + 8,
+        success: function (res) {
+          var buf = res.buffer || new Uint8Array(0)
+          if (buf.length === 0) {
+            self._onChunkError()
+            return
+          }
+          var decoded = safeChunkDecode(buf, CHUNK)
+          self._chapterText = decoded.text
+          self._filePos = decoded.bytes
+          self.lastChapterText = decoded.text
+          self._processedChars = 0
+          self.paginateChapter(self._chapterText)
         },
-        fail: () => {
-          prompt.showToast({ message: '该章节未下载，请前往OrbitV继续下载' })
-          this.pages = [
-            '该章节尚未下载\n\n请打开手机端 OrbitV 应用，进入本书详情页继续下载后续章节。',
-          ]
-          this.currentPageIdx = 0
-          this.isLoading = false
+        fail: function () {
+          self._onChunkError()
         },
       })
     },
-    loadHistoryParaIdx(callback) {
-      const dirPath = `internal://files/book_${this.bookId}.json`
-      file.readText({
-        uri: dirPath,
-        success: (res) => {
-          try {
-            const meta = JSON.parse(res.text)
-            if (
-              meta.currentChapter === this.currentChapter &&
-              typeof meta.curParaIdx === 'number'
-            ) {
-              this.curParaIdx = meta.curParaIdx
-            } else {
-              this.curParaIdx = 0
-            }
-          } catch (e) {
-            this.curParaIdx = 0
-          } finally {
-            if (callback) callback()
-          }
+    _onChunkError() {
+      if (this._chapterText.length === 0) {
+        prompt.showToast({ message: '该章节未下载，请前往OrbitV继续下载' })
+        this.pages = ['该章节尚未下载\n\n请打开手机端 OrbitV 应用，进入本书详情页继续下载后续章节。']
+        this.currentPageText = this.pages[0]
+        this.currentPageIdx = 0
+        this.isLoading = false
+      }
+    },
+    _loadMoreChunk() {
+      var self = this
+      if (self._filePos <= 0 || self._loadingMore) return
+
+      self._loadingMore = true
+      var CHUNK = READ_CHUNK_BYTES
+      file.readArrayBuffer({
+        uri: self._filePath,
+        position: self._filePos,
+        length: CHUNK + 8,
+        success: function (res) {
+          var buf = res.buffer || new Uint8Array(0)
+          if (buf.length === 0) { self._loadingMore = false; return }
+          var decoded = safeChunkDecode(buf, CHUNK)
+          self._filePos += decoded.bytes
+          self._chapterText += decoded.text
+          self.lastChapterText = self._chapterText
+
+          self._loadMoreSaved = self.currentPageIdx
+          self._slowPaginate = true
+          self.paginateChapter(self._chapterText)
         },
-        fail: () => {
-          this.curParaIdx = 0
-          if (callback) callback()
-        },
+        fail: function () { self._loadingMore = false },
       })
+    },
+    loadHistoryParaIdx(callback) {
+      this.curParaIdx = 0
+      if (callback) callback()
     },
     // 核心算法：按字符数分页，让 <text> 组件自己处理自动换行
     paginateChapter(text) {
@@ -422,20 +591,19 @@
       // 动态计算可用区域 (这里的 padding 全都是 CSS 像素)
       // 垂直扣除: 顶栏(50+30) + 文字上下内边距(10) + 导航按钮(50) + 底栏(35) + 占位(40) = 215px（安全值230）
       // 方表垂直扣除: 顶栏(50+15) + 文字边距(20) + 导航(50) + 底栏(35) + 占位(30) + 安全余量(20) = 220px
-      const verticalPadding = isRound ? 130 : 160
+      const verticalPadding = isRound ? 150 : 118
 
       // 水平扣除: 圆表左右为适应圆形弧度收缩 (130px), 方表正常内边距(10px)
-      const horizontalPadding = isRound ? 130 : 10
+      const horizontalPadding = isRound ? 136 : 40
 
       const contentW = Math.max(250, cssWidth - horizontalPadding)
       const contentH = Math.max(200, cssHeight - verticalPadding)
 
-      // 关键修正：中文字的实际渲染宽度约为 font-size 的 0.8 倍 (测量实际结果)
-      const charWidth = fz * Math.max(0.7, isRound ? 0.8 : 0.8)
+      // 保守估算字数，防止溢出
+      const charWidth = fz * 0.96
 
-      // 取容纳字数的保守值(盡量满载但不溢出换行)
-      const charsPerLine = Math.floor(contentW / charWidth)
-      const linesPerPage = Math.floor(contentH / lh)
+      const charsPerLine = Math.max(4, Math.floor(contentW / charWidth))
+      const linesPerPage = Math.max(2, Math.floor(contentH / lh) - 1)
 
       console.log(
         `物理屏: ${this.devWindowWidth}x${this.devWindowHeight}, 逻辑高度: ${cssHeight}`
@@ -451,109 +619,152 @@
         .map((p) => '\u3000\u3000' + p.trim().replace(/\s/g, ''))
         .join('\n')
 
-      // 2. 模拟渲染过程，按行统计
-      let pagesList = []
+      // 2. 异步分页：每次 setTimeout 处理一页，避免阻塞主线程
+      this._paginateId = (this._paginateId || 0) + 1
+      const myId = this._paginateId
+      const pagesList = []
       let start = 0
+      const self = this
 
-      while (start < fullText.length) {
-        // 跳过每一页开头多余的换行符，防止页面顶部出现整行空隙
-        while (
-          start < fullText.length &&
-          (fullText[start] === '\n' || fullText[start] === '\r')
-        ) {
-          start++
-        }
-        if (start >= fullText.length) break
+      function processOnePage() {
+        if (self._paginateId !== myId) return
 
-        let pos = start
-        let currentLineChars = 0
-        let lineCount = 0
+        while (start < fullText.length && (fullText[start] === '\n' || fullText[start] === '\r')) { start++ }
+        if (start >= fullText.length) { finish(); return }
 
-        while (pos < fullText.length && lineCount < linesPerPage) {
-          const charCode = fullText.charCodeAt(pos)
+        let pos = start, currentLineChars = 0, lineCount = 0
+
+        while (pos < fullText.length) {
+          let pageFull = lineCount >= linesPerPage
 
           if (fullText[pos] === '\n') {
-            // 遇到换行，物理上消耗一整行
             lineCount++
             currentLineChars = 0
+            if (pageFull) { pos++; break }
           } else {
-            // 中文字符宽度为1，英文/数字为0.5
-            currentLineChars += charCode > 255 ? 1 : 0.5
-
-            // 如果本行文字塞满了，换到下一行
+            currentLineChars += fullText.charCodeAt(pos) > 255 ? 1 : 0.5
             if (currentLineChars >= charsPerLine) {
               lineCount++
               currentLineChars = 0
+              if (pageFull) { break }
             }
           }
-
-          if (lineCount === linesPerPage) {
-            // 如果正好塞满整页，不包含当前导致超页的字符（因为它是下一页的开头），除非它是由于满行导致的
-            if (fullText[pos] === '\n') {
-              pos++ // 把这个\n吃掉，因为它属于上一页最后的回车，不要留在开头
-            } else if (currentLineChars === 0) {
-              // 是因为满行引发的 break，不吃这个字，留在下一页
-            }
-            break
-          }
-
           pos++
         }
 
-        // 截出文本，去掉头尾潜在的空白符(保留缩进的空格，也就是保留\u3000)
         let pageText = fullText.substring(start, pos).replace(/[\r\n]+$/, '')
-        if (pageText) {
-          pagesList.push(pageText)
-        }
+        if (pageText) pagesList.push(pageText)
         start = pos
+        setTimeout(processOnePage, self._slowPaginate ? 24 : 12)
       }
 
-      this.pages = pagesList.length > 0 ? pagesList : ['暂无内容']
-      console.log(`本章共 ${fullText.length} 字，分为 ${this.pages.length} 页`)
+      function finish() {
+        if (self._paginateId !== myId) return
+        self.pages = pagesList.length > 0 ? pagesList : ['暂无内容']
+        self._processedChars = self._chapterText.length
 
-      // 恢复进度：curParaIdx 代表百分比进度 (0-100)
-      if (this.entryType === 'continue' && this.curParaIdx > 0) {
-        let idx = Math.floor((this.curParaIdx / 100) * (this.pages.length - 1))
-        this.currentPageIdx = Math.max(0, Math.min(idx, this.pages.length - 1))
-      } else if (this.entryType === 'prev') {
-        this.currentPageIdx = this.pages.length - 1
-      } else {
-        this.currentPageIdx = 0
+        if (self._loadMoreSaved >= 0) {
+          self.currentPageIdx = Math.min(self._loadMoreSaved, self.pages.length - 1)
+          self._loadMoreSaved = -1
+          self._loadingMore = false
+          self._slowPaginate = false
+        } else if (self.entryType === 'continue' && self.curParaIdx > 0) {
+          let idx = Math.floor((self.curParaIdx / 100) * (self.pages.length - 1))
+          self.currentPageIdx = Math.max(0, Math.min(idx, self.pages.length - 1))
+        } else if (self.entryType === 'prev') {
+          self.currentPageIdx = self.pages.length - 1
+        } else if (self._savedPct > 0) {
+          self.currentPageIdx = Math.max(0, Math.round(self._savedPct * (self.pages.length - 1)))
+          self._savedPct = 0
+        } else {
+          self.currentPageIdx = 0
+        }
+
+        self._updateCurrentPageText()
+        self.entryType = ''
+        self.isLoading = false
+        self.saveProgressThrottled()
+        self.scheduleAutoPage()
       }
 
-      this.entryType = ''
-      this.isLoading = false
-      this.saveProgress()
+      var delay = this._slowPaginate ? 24 : 12
+      setTimeout(processOnePage, delay)
     },
     onContentTouchStart(e) {
+      this.pauseAutoPage()
       const t = e.touches && e.touches[0]
       this._touchX = t ? t.clientX || t.pageX || t.screenX || 0 : 0
       this._touchY = t ? t.clientY || t.pageY || t.screenY || 0 : 0
       this._touchTime = Date.now()
+      this.focusReaderContent(0)
       console.log('touchStart x=' + this._touchX + ' y=' + this._touchY)
     },
     onContentTouchEnd(e) {
+      if (this._ignoreTapOnce) {
+        this._ignoreTapOnce = false
+        this.resumeAutoPage(700)
+        return
+      }
       const t = e.changedTouches && e.changedTouches[0]
       const endX = t ? t.clientX || t.pageX || t.screenX || 0 : this._touchX
       const endY = t ? t.clientY || t.pageY || t.screenY || 0 : this._touchY
       const dx = Math.abs(endX - this._touchX)
       const dy = Math.abs(endY - this._touchY)
       const dt = Date.now() - this._touchTime
+      const width = this.devWindowWidth || 466
       // 只有短按且移动距离小才算翻页（区分滚动）
       if (dx < 30 && dy < 30 && dt < 500) {
-        const mid = this.devWindowWidth / 2
-        console.log('tap! x=' + this._touchX + ' mid=' + mid)
-        if (this._touchX < mid) {
+        const edge = Math.max(70, Math.floor(width * 0.22))
+        console.log('tap! x=' + this._touchX + ' edge=' + edge)
+        if (this._touchX <= edge) {
           this.prevPage()
-        } else {
+        } else if (this._touchX >= width - edge) {
           this.nextPage()
         }
       }
+      this.resumeAutoPage(700)
+    },
+    onContentTouchCancel() {
+      this.resumeAutoPage(700)
+    },
+    showFirstReadTip() {
+      storage.get({
+        key: 'reader_tip_page_shown_v1',
+        success: (data) => {
+          if (!data) {
+            this.showReadTip = true
+            storage.set({ key: 'reader_tip_page_shown_v1', value: '1' })
+          }
+        },
+        fail: () => {
+          this.showReadTip = true
+          storage.set({ key: 'reader_tip_page_shown_v1', value: '1' })
+        },
+      })
+    },
+    closeReadTip() {
+      this.showReadTip = false
+      this.resumeAutoPage(800)
+    },
+    stopEvent(e) {
+      if (e && e.stopPropagation) e.stopPropagation()
+    },
+    handleLongPress() {
+      this._ignoreTapOnce = true
+      if (!this.isLoading && !this.showReadTip) {
+        this.stopAutoPage()
+        this.openCatalog()
+      }
+    },
+    _updateCurrentPageText() {
+      this.currentPageText = this.pages[this.currentPageIdx] || ''
+      this.focusReaderContent(50)
     },
     prevPage() {
       if (this.currentPageIdx > 0) {
         this.currentPageIdx--
-        this.saveProgress()
+        this._updateCurrentPageText()
+        this.saveProgressThrottled()
       } else if (this.currentChapter > 0) {
         // 翻页到头 → 切上一章，从末页开始（连续翻页体验）
         this.currentChapter--
@@ -566,7 +777,14 @@
     nextPage() {
       if (this.currentPageIdx < this.pages.length - 1) {
         this.currentPageIdx++
-        this.saveProgress()
+        this._updateCurrentPageText()
+        this.saveProgressThrottled()
+        // 提前 8 页触发预读（首块 8KB ≈ 38 页，缓冲充足）
+        if (this._filePos > 0 && !this._loadingMore && this.currentPageIdx >= this.pages.length - 8) {
+          this._loadMoreChunk()
+        }
+      } else if (this._loadingMore) {
+        // 正在加载新块，不跳章，等数据回来
       } else {
         this.nextChapter()
       }
@@ -577,7 +795,7 @@
     prevChapter() {
       if (this.currentChapter > 0) {
         this.currentChapter--
-        this.entryType = '' // 点按钮进上一章 → 从第一页开始
+        this.entryType = '' // 主动切上一章 → 从第一页开始
         this.loadChapter(this.currentChapter)
       } else {
         prompt.showToast({ message: '已经是第一章了' })
@@ -595,6 +813,20 @@
       this.entryType = 'next'
       this.loadChapter(this.currentChapter)
     },
+    saveProgressThrottled() {
+      if (this._saveTimer) return
+      this._saveTimer = setTimeout(() => {
+        this._saveTimer = null
+        this.saveProgress()
+      }, 1800)
+    },
+    flushProgressSave() {
+      if (this._saveTimer) {
+        clearTimeout(this._saveTimer)
+        this._saveTimer = null
+      }
+      this.saveProgress()
+    },
     saveProgress() {
       const fileName = `book_${this.bookId}.json`
       const simplePath = `internal://files/${fileName}`
@@ -611,13 +843,15 @@
           meta.name = this.bookName
           meta.chapterCount = this.totalChapters
 
+          let pagePct = 0
           if (this.pages && this.pages.length > 1) {
-            meta.curParaIdx = Math.floor(
+            pagePct = Math.floor(
               (this.currentPageIdx / (this.pages.length - 1)) * 100
             )
-          } else {
-            meta.curParaIdx = 0
           }
+          meta.progressMode = 'page'
+          meta.pagePct = pagePct
+          meta.curParaIdx = pagePct
 
           file.writeText({
             uri: simplePath,
@@ -625,17 +859,20 @@
           })
         },
         fail: () => {
+          const pagePct =
+            this.pages && this.pages.length > 1
+              ? Math.floor(
+                  (this.currentPageIdx / (this.pages.length - 1)) * 100
+                )
+              : 0
           const bookMeta = {
             id: this.bookId,
             name: this.bookName,
             chapterCount: this.totalChapters,
             currentChapter: this.currentChapter,
-            curParaIdx:
-              this.pages && this.pages.length > 1
-                ? Math.floor(
-                    (this.currentPageIdx / (this.pages.length - 1)) * 100
-                  )
-                : 0,
+            progressMode: 'page',
+            pagePct: pagePct,
+            curParaIdx: pagePct,
           }
           file.writeText({
             uri: simplePath,
@@ -645,6 +882,8 @@
       })
     },
     openCatalog() {
+      this._openingCatalog = true
+      this.pauseAutoPage()
       router.push({
         uri: '/pages/Catalog',
         params: {
@@ -658,16 +897,127 @@
 </script>
 
 <style lang="less">
-  .content-list-item {
-    padding-top: 10px;
-    padding-bottom: 10px;
-    padding-left: 10px;
-    padding-right: 10px;
-    @media screen and (device: watch-round) {
-      padding-top: 5px;
-      padding-bottom: 5px;
-      padding-left: 65px;
-      padding-right: 65px;
+  .reader-loading {
+    width: 100%;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text {
+      margin-top: 20px;
+      font-size: 26px;
     }
+  }
+  .reader-shell {
+    width: 100%;
+    height: 100%;
+    flex-direction: column;
+    align-items: center;
+  }
+  .page-swiper {
+    width: 100%;
+    flex: 1;
+  }
+  .swipe-pane {
+    width: 100%;
+    height: 100%;
+    flex-direction: column;
+  }
+  .page-content {
+    width: 100%;
+    height: 100%;
+    flex: 1;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  .page-content.square {
+    padding: 4px 20px;
+  }
+  .page-content.round {
+    padding: 0 68px;
+  }
+  .page-text {
+    width: 100%;
+    text-overflow: clip;
+  }
+  .hud-top {
+    width: 100%;
+    height: 46px;
+    justify-content: center;
+    align-items: center;
+    opacity: 0.78;
+    @media screen and (device: watch-round) {
+      height: 56px;
+    }
+    text {
+      font-size: 20px;
+      line-height: 46px;
+      text-align: center;
+      @media screen and (device: watch-round) {
+        line-height: 56px;
+      }
+    }
+  }
+  .hud-bottom {
+    width: 100%;
+    height: 48px;
+    justify-content: center;
+    align-items: center;
+    opacity: 0.78;
+    @media screen and (device: watch-round) {
+      height: 58px;
+    }
+    text {
+      font-size: 20px;
+      line-height: 48px;
+      text-align: center;
+      @media screen and (device: watch-round) {
+        line-height: 58px;
+      }
+    }
+    :active {
+      opacity: 0.45;
+    }
+  }
+  .tip-mask {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.65);
+    justify-content: center;
+    align-items: center;
+  }
+  .tip-panel {
+    width: 360px;
+    flex-direction: column;
+    align-items: center;
+    background-color: #242424;
+    border-radius: 28px;
+    padding: 34px 28px 28px 28px;
+  }
+  .tip-title {
+    color: #ffffff;
+    font-size: 34px;
+    font-weight: bold;
+    margin-bottom: 18px;
+  }
+  .tip-line {
+    color: #d8d8d8;
+    font-size: 28px;
+    line-height: 42px;
+    text-align: center;
+  }
+  .tip-button {
+    margin-top: 24px;
+    height: 58px;
+    min-width: 180px;
+    border-radius: 29px;
+    background-color: #3a3a3c;
+    justify-content: center;
+    align-items: center;
+  }
+  .tip-button text {
+    color: #ffffff;
+    font-size: 28px;
   }
 </style>

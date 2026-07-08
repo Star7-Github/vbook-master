@@ -126,8 +126,12 @@
       // Reset loading state
       this.isDeleting = false
       console.log('Bookshelf onShow, reset isDeleting to false')
-      this.refreshBooks()
       this.startPolling()
+      if (this.refreshTimer) clearTimeout(this.refreshTimer)
+      this.refreshTimer = setTimeout(() => {
+        this.refreshTimer = null
+        this.refreshBooks()
+      }, 180)
     },
     onHide() {
       if (this.pollTimer) clearInterval(this.pollTimer)
@@ -250,6 +254,21 @@
         this.showToast = false
       }, 2000)
     },
+    getBookSortTime(book) {
+      if (!book) return 0
+      const fields = [
+        book.lastReadAt,
+        book.updatedAt,
+        book.importAt,
+        book.createTime,
+        book.createdAt,
+      ]
+      for (let i = 0; i < fields.length; i++) {
+        const time = Number(fields[i]) || Date.parse(fields[i]) || 0
+        if (time > 0) return time
+      }
+      return 0
+    },
     refreshBooks() {
       const uri = 'internal://files/'
       file.list({
@@ -298,19 +317,22 @@
                 let p = Math.floor(((cur + 1) * 100) / total)
                 if (p > 100) p = 100
                 b.progress = p
-                // 剥离巨大的 chapters 数组，避免模拟器内存崩溃
                 delete b.chapters
                 return b
               })
 
+            validBooks.sort(
+              (a, b) => this.getBookSortTime(b) - this.getBookSortTime(a)
+            )
             this.bookList = validBooks
+            this.isLoading = false
           })
         },
         fail: (errData, code) => {
           console.log(`获取文件列表失败: ${code}, ${errData}`)
+          this.isLoading = false
         },
       })
-      this.isLoading = false
     },
     goBack() {
       router.back()
@@ -321,7 +343,7 @@
         uri: 'pages/BookDetail',
         params: {
           bookId: item.id || '',
-          bookName: item.name || '未知',
+          bookName: item.name || '',
           chapterCount: item.chapterCount || 0,
           currentChapter: item.currentChapter || 0,
           rawUri: item._uri || '',

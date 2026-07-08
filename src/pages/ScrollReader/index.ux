@@ -1,93 +1,215 @@
 <template>
-  <stack>
-    <list
-      id="contentList"
-      scrollbar="true"
-      style="background-color: {{readerStyle.bgColor}}">
-      <list-item type="li">
-        <div
-          if="$device.deviceType == 'watch-square'"
-          style="height: 80px"></div>
-        <div
-          elif="$device.deviceType == 'watch-round'"
-          style="height: 100px"></div>
-      </list-item>
-      <list-item if="{{isLoading}}" type="li">
-        <div class="wrapper loading">
-          <vw-loading></vw-loading>
-          <div class="wrapper">
-            <text style="color: {{readerStyle.dimColor}}">加载中...</text>
+  <stack
+    onlongpress="handleLongPress"
+    style="background-color: {{readerStyle.bgColor}}; width: 100%; height: 100%;">
+    <div class="reader-shell" style="background-color: {{readerStyle.bgColor}}">
+      <div if="{{!isLoading}}" class="hud-top">
+        <text style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
+      </div>
+
+      <div if="{{isLoading}}" class="reader-loading">
+        <vw-loading></vw-loading>
+        <text style="color: {{readerStyle.dimColor}}">加载中...</text>
+      </div>
+
+      <swiper
+        if="{{!isLoading && !trueScrollBeta}}"
+        id="pageSwipe"
+        class="page-swiper"
+        index="{{swipeIndex}}"
+        indicator="false"
+        scrollbar="false"
+        enableswipe="true"
+        touch-focusable="false"
+        effect="scroll"
+        onchange="handlePageSwipeChange"
+        @rotation="handlePageSwipeCrown"
+        onlongpress="handleLongPress"
+        style="background-color: {{readerStyle.bgColor}}">
+        <div class="swipe-pane reader-pane" style="background-color: {{readerStyle.bgColor}}">
+          <scroll
+            if="{{readerBodyVisible && activeScrollSlot == 0}}"
+            id="pageScrollA"
+            class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+            scroll-y="true"
+            bounces="false"
+            touch-focusable="true"
+            rotation-sensitivity="2"
+            scroll-top="{{ scrollTop }}"
+            onscroll="handleScrollA"
+            onscrollbottom="handleScrollBottomA"
+            onlongpress="handleLongPress"
+            @touchstart="handleTouchStart"
+            @touchmove="handleTouchMove"
+            @touchend="handleTouchEnd"
+            @touchcancel="handleTouchCancel"
+            style="background-color: {{readerStyle.bgColor}}">
+            <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+              <text
+                class="page-text"
+                style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+                {{ currentPageText }}
+              </text>
+            </div>
+          </scroll>
+
+          <scroll
+            if="{{readerBodyVisible && activeScrollSlot == 1}}"
+            id="pageScrollB"
+            class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+            scroll-y="true"
+            bounces="false"
+            touch-focusable="true"
+            rotation-sensitivity="2"
+            scroll-top="{{ scrollTop }}"
+            onscroll="handleScrollB"
+            onscrollbottom="handleScrollBottomB"
+            onlongpress="handleLongPress"
+            @touchstart="handleTouchStart"
+            @touchmove="handleTouchMove"
+            @touchend="handleTouchEnd"
+            @touchcancel="handleTouchCancel"
+            style="background-color: {{readerStyle.bgColor}}">
+            <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+              <text
+                class="page-text"
+                style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+                {{ currentPageText }}
+              </text>
+            </div>
+          </scroll>
+        </div>
+        <div class="swipe-pane side-pane" style="background-color: {{readerStyle.bgColor}}">
+          <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+            <text
+              class="page-text"
+              style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+              {{ nextPageText }}
+            </text>
           </div>
         </div>
-      </list-item>
-      <list-item
-        type="li"
-        class="text-item"
-        for="{{paragraphs}}"
-        id="para{{$idx}}"
-        @touchstart="readAtPara($idx)">
-        <text
-          class="text-content"
-          style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
-          {{ $item }}
-        </text>
-      </list-item>
-      <list-item type="li" class="loadmore-item" if="{{hasMore}}">
-        <div
-          class="loadmore-btn"
-          @click="loadMore"
-          style="background-color: {{readerStyle.cardBgColor}}">
-          <text class="loadmore-text" style="color: {{readerStyle.dimColor}}">
-            点击加载更多 ({{ loadedCount }}/{{ fullParagraphs.length }})
+      </swiper>
+
+      <scroll
+        if="{{!isLoading && !trueScrollBeta && false && readerBodyVisible && activeScrollSlot == 0}}"
+        id="pageScrollA"
+        class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+        scroll-y="true"
+        bounces="false"
+        touch-focusable="true"
+        rotation-sensitivity="2"
+        scroll-top="{{ scrollTop }}"
+        onscroll="handleScrollA"
+        onscrollbottom="handleScrollBottomA"
+        onlongpress="handleLongPress"
+        @touchstart="handleTouchStart"
+        @touchmove="handleTouchMove"
+        @touchend="handleTouchEnd"
+        @touchcancel="handleTouchCancel"
+        style="background-color: {{readerStyle.bgColor}}">
+        <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+          <text
+            class="page-text"
+            style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+            {{ currentPageText }}
           </text>
         </div>
-      </list-item>
-      <list-item type="li" class="cmd-item">
-        <div class="cmd-btn" @click="prevChapter" style="background-color: {{readerStyle.cardBgColor}}">
-          <text style="color: {{readerStyle.dimColor}}">上一章</text>
+      </scroll>
+
+      <scroll
+        if="{{!isLoading && !trueScrollBeta && false && readerBodyVisible && activeScrollSlot == 1}}"
+        id="pageScrollB"
+        class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+        scroll-y="true"
+        bounces="false"
+        touch-focusable="true"
+        rotation-sensitivity="2"
+        scroll-top="{{ scrollTop }}"
+        onscroll="handleScrollB"
+        onscrollbottom="handleScrollBottomB"
+        onlongpress="handleLongPress"
+        @touchstart="handleTouchStart"
+        @touchmove="handleTouchMove"
+        @touchend="handleTouchEnd"
+        @touchcancel="handleTouchCancel"
+        style="background-color: {{readerStyle.bgColor}}">
+        <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+          <text
+            class="page-text"
+            style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+            {{ currentPageText }}
+          </text>
         </div>
-        <div class="cmd-btn" @click="openCatalog" style="background-color: {{readerStyle.cardBgColor}}">
-          <text style="color: {{readerStyle.dimColor}}">目录</text>
+      </scroll>
+
+      <scroll
+        if="{{!isLoading && trueScrollBeta && readerBodyVisible && activeScrollSlot == 0}}"
+        id="pageScrollTrueA"
+        class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+        scroll-y="true"
+        bounces="false"
+        touch-focusable="true"
+        rotation-sensitivity="2"
+        scroll-top="{{ scrollTop }}"
+        onscroll="handleScrollA"
+        onscrollbottom="handleScrollBottomA"
+        onlongpress="handleLongPress"
+        @touchstart="handleTouchStart"
+        @touchmove="handleTouchMove"
+        @touchend="handleTouchEnd"
+        @touchcancel="handleTouchCancel"
+        style="background-color: {{readerStyle.bgColor}}">
+        <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+          <text
+            class="page-text"
+            style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+            {{ currentPageText }}
+          </text>
         </div>
-        <div class="cmd-btn" @click="nextChapter" style="background-color: {{readerStyle.cardBgColor}}">
-          <text style="color: {{readerStyle.dimColor}}">下一章</text>
+      </scroll>
+
+      <scroll
+        if="{{!isLoading && trueScrollBeta && readerBodyVisible && activeScrollSlot == 1}}"
+        id="pageScrollTrueB"
+        class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+        scroll-y="true"
+        bounces="false"
+        touch-focusable="true"
+        rotation-sensitivity="2"
+        scroll-top="{{ scrollTop }}"
+        onscroll="handleScrollB"
+        onscrollbottom="handleScrollBottomB"
+        onlongpress="handleLongPress"
+        @touchstart="handleTouchStart"
+        @touchmove="handleTouchMove"
+        @touchend="handleTouchEnd"
+        @touchcancel="handleTouchCancel"
+        style="background-color: {{readerStyle.bgColor}}">
+        <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+          <text
+            class="page-text"
+            style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+            {{ currentPageText }}
+          </text>
         </div>
-      </list-item>
-      <list-item type="li">
-        <div if="$device.deviceType == 'watch-square'" style="height: 20px"></div>
-        <div elif="$device.deviceType == 'watch-round'" style="height: 100px"></div>
-      </list-item>
-    </list>
-    <div if="{{isScrolling}}" @click="scrollback" class="scrolling">
-      <vw-loading></vw-loading>
-      <text>{{ scrollText }}</text>
-    </div>
-    <div
-      class="topBar square"
-      if="$device.deviceType == 'watch-square'"
-      style="height: 80px; background-color: {{readerStyle.bgColor}};">
-      <div class="info-row">
-        <text class="info-time" style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
-        <text class="info-chapter" style="color: {{readerStyle.dimColor}}">{{ currentChapter + 1 }}/{{ totalChapters }}章</text>
+      </scroll>
+
+      <div if="{{!isLoading}}" class="hud-bottom" @click="openCatalog">
+        <text style="color: {{readerStyle.dimColor}}">
+          {{ getReaderProgressText() }}
+        </text>
       </div>
-      <marquee
-        class="info-title"
-        style="color: {{readerStyle.dimColor}};double-ended-shadow-color:{{readerStyle.bgColor}};">
-        {{ title }}
-      </marquee>
     </div>
-    <div
-      class="topBar round"
-      elif="$device.deviceType == 'watch-round'"
-      style="height: 90px; background-color: {{readerStyle.bgColor}};">
-      <marquee
-        class="info-title"
-        style="color: {{readerStyle.dimColor}};double-ended-shadow-color:{{readerStyle.bgColor}};">
-        {{ title }}
-      </marquee>
-      <div class="info-row">
-        <text class="info-time" style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
-        <text class="info-chapter" style="color: {{readerStyle.dimColor}}">{{ currentChapter + 1 }}/{{ totalChapters }}章</text>
+
+    <div if="{{showReadTip}}" class="tip-mask" @click="closeReadTip">
+      <div class="tip-panel" @click="stopEvent">
+        <text class="tip-title">阅读提示</text>
+        <text class="tip-line">中间上下滚动正文</text>
+        <text class="tip-line">轻点左右边缘翻页</text>
+        <text class="tip-line">长按屏幕打开目录</text>
+        <div class="tip-button" @click="closeReadTip">
+          <text>知道了</text>
+        </div>
       </div>
     </div>
   </stack>
@@ -95,13 +217,234 @@
 
 <script>
   import router from '@blueos.app.appmanager.router'
-  import sysFetch from '@system.fetch'
   import file from '@blueos.storage.file'
   import storage from '@blueos.storage.storage'
   import prompt from '@blueos.window.prompt'
+  import device from '@system.device'
+  import brightness from '@blueos.hardware.display.brightness'
+  import { utf8Decode } from '../../utils/utf8.js'
+
+  const PAGE_BYTES = 3 * 1024
+  const PAGE_LOOKBACK_BYTES = 4
+  const PAGE_EXTRA_BYTES = 12
+  const PRELOAD_PAGES = 4
+  const PRELOAD_IMMEDIATE_PAGES = 2
+  const AUTO_TICK_MS = 80
+  const TRUE_SCROLL_CHUNK_BYTES = 1024
+  const TRUE_SCROLL_RENDER_CHUNKS = 3
+  const TRUE_SCROLL_FILL_CHUNKS = 4
+  const TRUE_SCROLL_HARD_CHUNKS = 4
+  const TRUE_SCROLL_EDGE_BUFFER = 120
+  const TRUE_SCROLL_COMMIT_DELAY = 16
+  const TRUE_SCROLL_PREFETCH_AHEAD = 6
+  const TRUE_SCROLL_PREFETCH_BEHIND = 1
+  const TRUE_SCROLL_AHEAD_VIEWPORTS = 2.4
+  const TRUE_SCROLL_ENSURE_THROTTLE = 90
+
+  function normalizeNumber(value, fallback) {
+    const n = Number(value)
+    return isFinite(n) ? n : fallback
+  }
+
+  function utf8CharLength(lead) {
+    if (lead < 0x80) return 1
+    if (lead < 0xe0) return 2
+    if (lead < 0xf0) return 3
+    if (lead < 0xf8) return 4
+    return 1
+  }
+
+  function isContinuationByte(byte) {
+    return (byte & 0xc0) === 0x80
+  }
+
+  function decodeFixedPage(bytes, localStart) {
+    if (!bytes || bytes.length <= localStart) {
+      return ''
+    }
+
+    let start = localStart
+    while (start < bytes.length && isContinuationByte(bytes[start])) {
+      start++
+    }
+
+    let end = Math.min(bytes.length, localStart + PAGE_BYTES)
+    if (end < bytes.length && end > start && isContinuationByte(bytes[end])) {
+      let lead = end - 1
+      while (lead >= start && isContinuationByte(bytes[lead])) {
+        lead--
+      }
+      if (lead >= start) {
+        const needed = utf8CharLength(bytes[lead])
+        if (lead + needed <= bytes.length) {
+          end = lead + needed
+        } else {
+          end = lead
+        }
+      }
+    }
+
+    if (end <= start) return ''
+    return utf8Decode(bytes.slice(start, end)).replace(/\r/g, '')
+  }
+
+  function decodeFixedBytes(bytes, localStart, maxBytes) {
+    if (!bytes || bytes.length <= localStart) {
+      return ''
+    }
+
+    let start = localStart
+    while (start < bytes.length && isContinuationByte(bytes[start])) {
+      start++
+    }
+
+    let end = Math.min(bytes.length, localStart + maxBytes)
+    if (end < bytes.length && end > start && isContinuationByte(bytes[end])) {
+      let lead = end - 1
+      while (lead >= start && isContinuationByte(bytes[lead])) {
+        lead--
+      }
+      if (lead >= start) {
+        const needed = utf8CharLength(bytes[lead])
+        end = lead + needed <= bytes.length ? lead + needed : lead
+      }
+    }
+
+    if (end <= start) return ''
+    return utf8Decode(bytes.slice(start, end)).replace(/\r/g, '')
+  }
+
+  function isSourceNoiseLine(line) {
+    const text = (line || '').trim()
+    if (!text) return false
+    if (/^《[^》]{1,80}》\s*(来自|來源)\s*[:：]?\s*$/i.test(text)) return true
+    if (/^(本书来自|内容来自|小说来自)\s*[:：]?\s*$/i.test(text)) return true
+    if (/^(手机用户请浏览|请收藏本站|最快更新|最新章节|本书首发)(\s|$|[:：])/i.test(text)) return true
+    if (/^(https?:\/\/|www\.)\S+$/i.test(text)) return true
+    return false
+  }
+
+  function normalizeTitleLine(line) {
+    let next = line || ''
+    next = next.replace(/^[=＝\-—_*~·.。]{2,}\s*/, '')
+    next = next.replace(/\s*[=＝\-—_*~·.。]{2,}$/, '')
+    return next
+  }
+
+  function isChapterTitleLine(line) {
+    const text = (line || '').trim()
+    if (!text) return false
+    if (/^(楔子|序章|序言|后记|番外)(\s|$|[:：·-—])/.test(text)) return true
+    return /^第[0-9０-９零〇一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟]+[章节卷集回部篇].{0,48}$/.test(text)
+  }
+
+  function isStandaloneLine(line) {
+    const text = (line || '').trim()
+    if (!text) return false
+    if (isChapterTitleLine(text)) return true
+    if (/^[“"「『‘].{1,80}[”"」』’]?$/.test(text)) return true
+    if (/[：:]\s*[“"「『‘]?/.test(text) && textUnits(text) <= 70) return true
+    if (!/[。！？!?…，,；;：:]$/.test(text) && textUnits(text) <= 34) return true
+    if (/^[A-Za-z0-9零〇一二三四五六七八九十百千万、，。！？!?…—-]{1,18}$/.test(text)) return true
+    return false
+  }
+
+  function textUnits(line) {
+    let count = 0
+    const text = line || ''
+    for (let i = 0; i < text.length; i++) {
+      count += text.charCodeAt(i) > 255 ? 1 : 0.55
+    }
+    return count
+  }
+
+  function pushNovelParagraph(output, buffer) {
+    if (!buffer || buffer.length === 0) return
+    const text = buffer.join('').trim()
+    if (text) output.push('\u3000\u3000' + text)
+    buffer.length = 0
+  }
+
+  function shouldFlushAfterLine(line, units) {
+    const text = (line || '').trim()
+    if (!text) return true
+    if (/[：:]$/.test(text)) return true
+    if (!/[。！？!?…，,；;：:]$/.test(text) && textUnits(text) <= 45) return true
+    return units >= 90 && /[。！？!?…]$/.test(text)
+  }
+
+  function normalizeNovelText(text, pageIndex) {
+    if (!text) return ''
+    let source = String(text)
+      .replace(/\r/g, '\n')
+      .replace(/\t/g, ' ')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\u3000/g, ' ')
+      .replace(/\n{2,}/g, '\n')
+
+    const rawLines = source.split('\n')
+    const cleaned = []
+    for (let i = 0; i < rawLines.length; i++) {
+      let line = rawLines[i]
+        .replace(/^[ ]+/, '')
+        .replace(/[ ]+$/, '')
+        .replace(/[ ]{2,}/g, ' ')
+
+      if (!line) continue
+      if (isSourceNoiseLine(line)) continue
+      line = normalizeTitleLine(line)
+      if (!line) continue
+      cleaned.push(line)
+    }
+
+    const lines = []
+    const buffer = []
+    let units = 0
+    for (let i = 0; i < cleaned.length; i++) {
+      const line = cleaned[i]
+      if (isChapterTitleLine(line)) {
+        pushNovelParagraph(lines, buffer)
+        lines.push(line)
+        units = 0
+        continue
+      }
+
+      if (isStandaloneLine(line)) {
+        pushNovelParagraph(lines, buffer)
+        lines.push('\u3000\u3000' + line)
+        units = 0
+        continue
+      }
+
+      const lineUnits = textUnits(line)
+      if (buffer.length > 0 && units + lineUnits > 120) {
+        pushNovelParagraph(lines, buffer)
+        units = 0
+      }
+      buffer.push(line)
+      units += lineUnits
+
+      if (
+        buffer.length >= 3 ||
+        shouldFlushAfterLine(line, units)
+      ) {
+        pushNovelParagraph(lines, buffer)
+        units = 0
+      }
+    }
+    pushNovelParagraph(lines, buffer)
+
+    return lines.join('\n')
+  }
+
+  function cleanPageText(text, pageIndex) {
+    return normalizeNovelText(text, pageIndex)
+  }
 
   export default {
     data: {
+      devWindowWidth: 466,
+      devWindowHeight: 466,
       entryType: '',
       bookId: '',
       bookName: '',
@@ -109,20 +452,29 @@
       chapterCount: 0,
 
       title: '',
-      chapterTitle: '',
-      paragraphs: [],
-      fullParagraphs: [],
-      loadedCount: 0,
-      hasMore: false,
-      currentTime: '12:00',
-      timeUpdater: null,
-
       currentChapter: 0,
       totalChapters: 0,
-      curParaIdx: 0,
-      isLoading: false,
-      isScrolling: true,
-      scrollText: '加载中',
+      currentPageIndex: 0,
+      pageModeSliceIndex: 0,
+      currentPageText: '',
+      prevPageText: '',
+      nextPageText: '',
+      currentTime: '00:00',
+      scrollTop: 0,
+      swipeIndex: 0,
+      resumeScrollTop: 0,
+      isLoading: true,
+      readerBodyVisible: true,
+      activeScrollSlot: 0,
+      showReadTip: false,
+
+      autoMode: false,
+      pageMode: false,
+      swipePageTurn: true,
+      trueScrollBeta: false,
+      keepScreenOn: false,
+      autoScrollSpeed: 8,
+      autoPageDelayMs: 3000,
 
       readerStyle: {
         fontSize: 32,
@@ -133,84 +485,250 @@
         cardBgColor: '#333333',
       },
     },
+    onInit() {
+      this.initRuntime()
+      this.lockGestureQuit()
+      this.title = this.bookName || '书名'
+      this.currentChapter = Number(this.chapterIndex) || 0
+      this.totalChapters = Number(this.chapterCount) || 0
+      this.loadDeviceInfo()
+      this.loadReaderSettings(() => {
+        this.loadChapterTitles()
+        this.showFirstReadTip()
+        this.updateTime()
+        this.startClock()
+
+        if (this.bookId) {
+          if (this.entryType === 'continue') {
+            this.loadHistory(() => {
+              this.loadChapter(
+                this.currentChapter,
+                this.currentPageIndex,
+                this.pageModeSliceIndex
+              )
+            })
+          } else {
+            this.loadChapter(this.currentChapter, 0)
+          }
+        } else {
+          this.currentPageText = '未找到书籍内容'
+          this.isLoading = false
+        }
+      })
+    },
+    onReady() {
+      this.focusCurrentScroll(80)
+    },
     onRefresh(query) {
-      console.log('ScrollReader onRefresh', JSON.stringify(query))
+      this.initRuntime()
+      this.lockGestureQuit()
+      this._readerActive = true
+      this._openingCatalog = false
       this.bookId = query.bookId || this.bookId
       this.bookName = query.bookName || this.bookName
-      this.chapterIndex = query.chapterIndex != null ? query.chapterIndex : this.chapterIndex
+      this.chapterIndex =
+        query.chapterIndex != null ? query.chapterIndex : this.chapterIndex
       this.chapterCount = query.chapterCount || this.chapterCount
       this.entryType = query.entryType || 'catalog'
-
-      this.currentChapter = Number(this.chapterIndex) || 0
-      this.totalChapters = Number(this.chapterCount) || 0
-      this.title = this.bookName || '书名'
-      this.isLoading = true
-      this.paragraphs = []
-      this.fullParagraphs = []
-      this.loadedCount = 0
-      this.hasMore = false
-      this.curParaIdx = 0
-      this.chapterTitles = []
-      this.loadChapterTitles()
-      this.loadChapter(this.currentChapter)
-      this._needScrollTop = true
-    },
-    onInit() {
-      console.log('滚动阅读器 初始化', this.bookId, this.chapterIndex)
       this.title = this.bookName || '书名'
       this.currentChapter = Number(this.chapterIndex) || 0
       this.totalChapters = Number(this.chapterCount) || 0
-      this.chapterTitles = []
-
-      this.updateTime()
-      this.startUpdateTime()
-      this.loadReaderSettings()
-      this.loadChapterTitles()
-
-      if (this.bookId) {
+      this.currentPageIndex = 0
+      this.currentPageText = ''
+      this.stopAutoMode()
+      this.clearProgressTimer()
+      this.loadReaderSettings(() => {
+        this.loadChapterTitles()
         if (this.entryType === 'continue') {
-          this.loadHistoryParaIdx(() => {
-            this.loadChapter(this.currentChapter)
+          this.loadHistory(() => {
+            this.loadChapter(
+              this.currentChapter,
+              this.currentPageIndex,
+              this.pageModeSliceIndex
+            )
           })
         } else {
-          this.loadChapter(this.currentChapter)
-          this.isScrolling = false
+          this.loadChapter(this.currentChapter, 0)
         }
-      } else {
-        this.paragraphs = ['未找到书籍内容']
-        this.isLoading = false
-      }
+      })
     },
     onShow() {
-      this.loadReaderSettings()
-      this.startUpdateTime()
-      if (this.isLoading) {
+      this._readerActive = true
+      this._readerTouching = false
+      this.lockGestureQuit()
+      this.updateTime()
+      this.startClock()
+      if (this._openingCatalog) {
+        this._openingCatalog = false
+        this.clearProgressTimer()
+        this.focusCurrentScroll(520)
         setTimeout(() => {
-          if (this.isLoading) {
-            this.isLoading = false
-          }
-        }, 3000)
+          if (this._readerActive) this.applyKeepScreenOn()
+        }, 520)
+        this.resumeAutoMode(900)
+        return
       }
+      this.focusCurrentScroll(80)
+      const oldTrueScrollBeta = this.trueScrollBeta
+      const oldPageMode = this.pageMode
+      this.loadReaderSettings(() => {
+        if (
+          this.bookId &&
+          (oldTrueScrollBeta !== this.trueScrollBeta ||
+            oldPageMode !== this.pageMode) &&
+          !this.isLoading
+        ) {
+          let reloadIndex = this.currentPageIndex
+          if (!oldTrueScrollBeta && this.trueScrollBeta) {
+            reloadIndex = Math.floor(
+              (this.currentPageIndex * PAGE_BYTES) / TRUE_SCROLL_CHUNK_BYTES
+            )
+          } else if (oldTrueScrollBeta && !this.trueScrollBeta) {
+            reloadIndex = Math.floor(
+              (this.currentPageIndex * TRUE_SCROLL_CHUNK_BYTES) / PAGE_BYTES
+            )
+          }
+          this.loadChapter(
+            this.currentChapter,
+            reloadIndex,
+            this.pageModeSliceIndex
+          )
+        } else {
+          this.resumeAutoMode(500)
+        }
+      })
     },
     onHide() {
-      this.saveProgress()
-      this.stopUpdateTime()
+      const openingCatalog = !!this._openingCatalog
+      if (!openingCatalog) {
+        this.flushProgress()
+      }
+      this._readerActive = false
+      this._readerTouching = false
+      this.unlockGestureQuit()
+      this.stopAutoMode()
+      this.clearForceScrollTimer()
+      this.clearBodyResetTimer()
+      this.stopClock()
+      this.releaseKeepScreenOn()
     },
     onDestroy() {
-      this.saveProgress()
-      this.stopUpdateTime()
+      this.flushProgress()
+      this._readerActive = false
+      this.unlockGestureQuit()
+      this.stopAutoMode()
+      this.clearForceScrollTimer()
+      this.clearBodyResetTimer()
+      this.stopClock()
+      this.releaseKeepScreenOn()
     },
-    startUpdateTime() {
-      if (this.timeUpdater) return
-      this.timeUpdater = setInterval(() => {
-        this.updateTime()
-      }, 1000)
+    initRuntime() {
+      if (this._autoTimer) clearInterval(this._autoTimer)
+      if (this._autoResumeTimer) clearTimeout(this._autoResumeTimer)
+      if (this._autoTurnTimer) clearTimeout(this._autoTurnTimer)
+      if (this._trueNextChapterTimer) clearTimeout(this._trueNextChapterTimer)
+      if (this._truePreloadTimer) clearTimeout(this._truePreloadTimer)
+      if (this._trueCommitTimer) clearTimeout(this._trueCommitTimer)
+      if (this._scrollMetricTimer) clearTimeout(this._scrollMetricTimer)
+      if (this._bodyResetTimer) clearTimeout(this._bodyResetTimer)
+      if (this._focusScrollTimer) clearTimeout(this._focusScrollTimer)
+      this.clearForceScrollTimer()
+      if (this._saveTimer) clearTimeout(this._saveTimer)
+      this._readerActive = true
+      this._pageCache = {}
+      this._pageReads = {}
+      this._chapterLoadId = (this._chapterLoadId || 0) + 1
+      this._clockTimer = this._clockTimer || null
+      this._autoTimer = null
+      this._autoResumeTimer = null
+      this._autoTurnTimer = null
+      this._saveTimer = null
+      this._lastScrollY = 0
+      this._autoScrollTop = 0
+      this._lastAutoTickAt = 0
+      this._maxScrollTop = 0
+      this._pageAtBottom = false
+      this.prevPageText = ''
+      this.nextPageText = ''
+      this._readerTouching = false
+      this._touchMoved = false
+      this._trueChunks = []
+      this._trueChunkCache = {}
+      this._trueChunkReads = {}
+      this._trueLastChunkIndexCache = {}
+      this._trueWindowBusy = false
+      this._trueEndOfChapter = false
+      this._trueNextChapterTimer = null
+      this._truePreloadTimer = null
+      this._trueCommitTimer = null
+      this._scrollMetricTimer = null
+      this._truePreloadBusy = false
+      this._truePreloadSeq = 0
+      this._trueLastEnsureAt = 0
+      this._trueLastAheadAt = 0
+      this._trueLastBehindAt = 0
+      this._returnChapterOnNext = null
+      this._forceScrollTimer = null
+      this._bodyResetTimer = null
+      this._scrollResetUntil = 0
+      this._preloadSeq = 0
+      this._swiperResetting = false
+      this._ignoreSwipeChangeUntil = 0
+      this._focusScrollTimer = null
+      this.swipeIndex = 0
+      this._pageSlices = []
+      this._pendingPageModeSliceIndex = 0
+      this._pendingScrollTop = 0
     },
-    stopUpdateTime() {
-      if (this.timeUpdater) {
-        clearInterval(this.timeUpdater)
-        this.timeUpdater = null
+    lockGestureQuit() {
+      try {
+        if (this.$page && this.$page.setStopGestureQuit) {
+          this.$page.setStopGestureQuit(0)
+        }
+      } catch (e) {}
+    },
+    unlockGestureQuit() {
+      try {
+        if (this.$page && this.$page.setStopGestureQuit) {
+          this.$page.setStopGestureQuit(0)
+        }
+      } catch (e) {}
+    },
+    getCurrentScrollId() {
+      if (this.trueScrollBeta) {
+        return this.activeScrollSlot === 1 ? 'pageScrollTrueB' : 'pageScrollTrueA'
       }
+      return this.activeScrollSlot === 1 ? 'pageScrollB' : 'pageScrollA'
+    },
+    focusCurrentScroll(delay) {
+      if (this._focusScrollTimer) {
+        clearTimeout(this._focusScrollTimer)
+        this._focusScrollTimer = null
+      }
+      const run = () => {
+        this._focusScrollTimer = null
+        if (!this._readerActive || this.isLoading) return
+        const el = this.$element && this.$element(this.getCurrentScrollId())
+        if (el && el.requestFocus) {
+          try {
+            el.requestFocus(true)
+          } catch (e) {}
+        }
+      }
+      if (delay) {
+        this._focusScrollTimer = setTimeout(run, delay)
+      } else {
+        run()
+      }
+    },
+    loadDeviceInfo() {
+      try {
+        const info = device.getInfoSync()
+        if (info.windowWidth && info.windowHeight) {
+          this.devWindowWidth = info.windowWidth
+          this.devWindowHeight = info.windowHeight
+        }
+      } catch (e) {}
     },
     updateTime() {
       const now = new Date()
@@ -218,7 +736,31 @@
       const minutes = now.getMinutes().toString().padStart(2, '0')
       this.currentTime = `${hours}:${minutes}`
     },
-    loadReaderSettings() {
+    startClock() {
+      if (this._clockTimer) return
+      this._clockTimer = setInterval(() => {
+        this.updateTime()
+      }, 30000)
+    },
+    stopClock() {
+      if (this._clockTimer) {
+        clearInterval(this._clockTimer)
+        this._clockTimer = null
+      }
+    },
+    normalizeSpeed(value, fallback) {
+      let next = Math.round(normalizeNumber(value, fallback))
+      if (next < 2) next = 2
+      if (next > 60) next = 60
+      return next
+    },
+    normalizeMs(value, fallback) {
+      let next = Math.round(normalizeNumber(value, fallback) / 100) * 100
+      if (next < 500) next = 500
+      if (next > 15000) next = 15000
+      return next
+    },
+    loadReaderSettings(callback) {
       storage.get({
         key: 'reader_settings',
         success: (data) => {
@@ -228,6 +770,27 @@
               const theme = settings.theme || 'dark'
               this.readerStyle.fontSize = settings.fontSize || 32
               this.readerStyle.lineHeight = settings.lineHeight || 48
+              this.autoMode = !!(
+                settings.autoMode ||
+                settings.autoScroll ||
+                settings.autoPage
+              )
+              this.trueScrollBeta = !!settings.trueScrollBeta
+              this.pageMode = !!(
+                !this.trueScrollBeta &&
+                (settings.pageMode || settings.readMode === 'page')
+              )
+              this.swipePageTurn = true
+              this.keepScreenOn = !!settings.keepScreenOn
+              this.autoScrollSpeed = this.normalizeSpeed(
+                settings.autoScrollSpeed,
+                8
+              )
+              this.autoPageDelayMs = this.normalizeMs(
+                settings.autoPageDelayMs || settings.autoPageMs,
+                3000
+              )
+
               if (theme === 'light') {
                 this.readerStyle.bgColor = '#ffffff'
                 this.readerStyle.textColor = '#000000'
@@ -246,234 +809,1747 @@
               }
             } catch (e) {}
           }
+          this.applyKeepScreenOn()
+          if (callback) callback()
+        },
+        fail: () => {
+          this.keepScreenOn = false
+          this.applyKeepScreenOn()
+          if (callback) callback()
         },
       })
     },
+    hasRunningDownloadTask() {
+      try {
+        const appDef = this.$app && this.$app.$def
+        const task = appDef && appDef.getRunningTask && appDef.getRunningTask()
+        return !!task
+      } catch (e) {
+        return false
+      }
+    },
+    setKeepScreenOn(keep) {
+      try {
+        brightness.setKeepScreenOn({
+          keepScreenOn: !!keep,
+          success: () => {
+            this._keepScreenApplied = !!keep
+          },
+          fail: () => {},
+        })
+      } catch (e) {}
+    },
+    applyKeepScreenOn() {
+      if (!this._readerActive) return
+      if (this.keepScreenOn) {
+        this.setKeepScreenOn(true)
+      } else if (this._keepScreenApplied && !this.hasRunningDownloadTask()) {
+        this.setKeepScreenOn(false)
+      }
+    },
+    releaseKeepScreenOn() {
+      if (this._keepScreenApplied && !this.hasRunningDownloadTask()) {
+        this.setKeepScreenOn(false)
+      }
+      this._keepScreenApplied = false
+    },
     loadChapterTitles() {
-      const metaUri = `internal://files/book_${this.bookId}.json`
+      this.chapterTitles = []
+      this._titlePageCache = this._titlePageCache || {}
+      this.updateTitle(this.currentChapter)
+    },
+    loadChapterTitle(index) {
+      if (!this.bookId) return
+      const chapterIndex = Math.max(0, Number(index) || 0)
+      const pageNum = Math.floor(chapterIndex / 50)
+      const offset = chapterIndex - pageNum * 50
+      const cached = this._titlePageCache && this._titlePageCache[pageNum]
+      if (cached) {
+        if (cached[offset]) this.title = cached[offset]
+        return
+      }
+      const titleUri = `internal://files/catalog_titles_${this.bookId}_${pageNum}.json`
       file.readText({
-        uri: metaUri,
+        uri: titleUri,
         success: (res) => {
           try {
-            const meta = JSON.parse(res.text)
-            if (Array.isArray(meta.chapters)) {
-              this.chapterTitles = meta.chapters
-              this.updateTitle(this.currentChapter)
+            const titles = JSON.parse(res.text)
+            if (Array.isArray(titles)) {
+              this._titlePageCache[pageNum] = titles
+              if (this.currentChapter === chapterIndex && titles[offset]) {
+                this.title = titles[offset]
+              }
             }
           } catch (e) {}
         },
       })
     },
     updateTitle(index) {
-      if (this.chapterTitles && this.chapterTitles[index] && this.chapterTitles[index].title) {
+      if (
+        this.chapterTitles &&
+        this.chapterTitles[index] &&
+        this.chapterTitles[index].title
+      ) {
         this.title = this.chapterTitles[index].title
       } else {
         this.title = this.bookName || '书名'
+        this.loadChapterTitle(index)
       }
     },
-    loadChapter(index) {
-      this.isLoading = true
-      this.paragraphs = []
-      this.updateTitle(index)
-
-      const dirPath = `internal://files/book_data_${this.bookId}`
-      const localPath = `${dirPath}/${index}.txt`
-
-      file.readText({
-        uri: localPath,
-        success: (res) => {
-          this.renderChapter(res.text)
-        },
-        fail: () => {
-          prompt.showToast({ message: '该章节未下载，请前往OrbitV继续下载' })
-          this.paragraphs = ['该章节尚未下载\n\n请打开手机端 OrbitV 应用，进入本书详情页继续下载后续章节。']
-          this.isLoading = false
-          this.isScrolling = false
-        },
-      })
+    getReaderProgressText() {
+      const total = this.totalChapters || 0
+      const chapterText = `第 ${this.currentChapter + 1}/${total} 章`
+      if (this.trueScrollBeta) {
+        return `${chapterText} · ${this.currentPageIndex + 1}`
+      }
+      if (this.pageMode) {
+        const sliceCount =
+          this._pageSlices && this._pageSlices.length > 0
+            ? this._pageSlices.length
+            : 1
+        return `${chapterText} · ${this.currentPageIndex + 1}-${this.pageModeSliceIndex + 1}/${sliceCount}`
+      }
+      return `${chapterText} · ${this.currentPageIndex + 1}`
     },
-    loadHistoryParaIdx(callback) {
-      const dirPath = `internal://files/book_${this.bookId}.json`
+    loadHistory(callback) {
+      const metaUri = `internal://files/book_${this.bookId}.json`
       file.readText({
-        uri: dirPath,
+        uri: metaUri,
         success: (res) => {
           try {
             const meta = JSON.parse(res.text)
-            if (meta.currentChapter === this.currentChapter && typeof meta.curParaIdx === 'number') {
-              this.curParaIdx = meta.curParaIdx
+            if (meta.currentChapter != null) {
+              this.currentChapter = Math.max(
+                0,
+                Number(meta.currentChapter) || 0
+              )
+            }
+            this.resumeScrollTop = Math.max(
+              0,
+              normalizeNumber(meta.scrollTop, 0)
+            )
+            this.pageModeSliceIndex = Math.max(
+              0,
+              Number(meta.pageModeSliceIndex || meta.pageSliceIndex) || 0
+            )
+            if (
+              this.trueScrollBeta &&
+              typeof meta.trueChunkIndex === 'number'
+            ) {
+              this.currentPageIndex = Math.max(0, meta.trueChunkIndex)
+            } else if (
+              this.pageMode &&
+              typeof meta.pageModeChunkIndex === 'number'
+            ) {
+              this.currentPageIndex = Math.max(0, meta.pageModeChunkIndex)
+            } else if (this.trueScrollBeta && typeof meta.chunkPageIndex === 'number') {
+              this.currentPageIndex = Math.max(
+                0,
+                Math.floor((meta.chunkPageIndex * PAGE_BYTES) / TRUE_SCROLL_CHUNK_BYTES)
+              )
+            } else if (typeof meta.chunkPageIndex === 'number') {
+              this.currentPageIndex = Math.max(0, meta.chunkPageIndex)
+            } else if (typeof meta.pageIndex === 'number') {
+              this.currentPageIndex = Math.max(0, meta.pageIndex)
             } else {
-              this.curParaIdx = 0
+              this.currentPageIndex = 0
             }
           } catch (e) {
-            this.curParaIdx = 0
-          } finally {
-            if (callback) callback()
+            this.currentPageIndex = 0
+            this.pageModeSliceIndex = 0
+            this.resumeScrollTop = 0
           }
+          if (callback) callback()
         },
         fail: () => {
-          this.curParaIdx = 0
+          this.currentPageIndex = 0
+          this.pageModeSliceIndex = 0
+          this.resumeScrollTop = 0
           if (callback) callback()
         },
       })
     },
-    renderChapter(text) {
-      if (!text) {
-        this.paragraphs = ['章节内容为空']
-        this.fullParagraphs = []
-        this.hasMore = false
-        this.isLoading = false
-        this.isScrolling = false
-      } else {
-        this.fullParagraphs = text
-          .split('\n')
-          .filter((p) => p.trim() !== '')
-          .map((p) => '\u3000\u3000' + p.trim())
-
-        const batchSize = 20
-        if (this.fullParagraphs.length > batchSize) {
-          this.paragraphs = this.fullParagraphs.slice(0, batchSize)
-          this.loadedCount = batchSize
-          this.hasMore = true
-        } else {
-          this.paragraphs = this.fullParagraphs
-          this.loadedCount = this.fullParagraphs.length
-          this.hasMore = false
-        }
+    resetChapterState() {
+      this._pageCache = {}
+      this._pageReads = {}
+      this._trueChunks = []
+      this._trueChunkCache = {}
+      this._trueChunkReads = {}
+      this._trueLastChunkIndexCache = {}
+      this._trueWindowBusy = false
+      this._trueEndOfChapter = false
+      this._trueLastEnsureAt = 0
+      this._trueLastAheadAt = 0
+      this._trueLastBehindAt = 0
+      this._truePreloadBusy = false
+      this._truePreloadSeq = (this._truePreloadSeq || 0) + 1
+      this._preloadSeq = (this._preloadSeq || 0) + 1
+      if (this._trueNextChapterTimer) {
+        clearTimeout(this._trueNextChapterTimer)
+        this._trueNextChapterTimer = null
       }
-      this.saveProgress()
-      this.isLoading = false
-
-      if (this._needScrollTop) {
-        this._needScrollTop = false
-        setTimeout(() => { this.scrollToTop() }, 300)
-      } else if (this.entryType === 'continue') {
-        setTimeout(() => { this.handleContinueReading() }, 50)
-      } else {
-        setTimeout(() => { this.scrollToTop() }, 50)
+      if (this._truePreloadTimer) {
+        clearTimeout(this._truePreloadTimer)
+        this._truePreloadTimer = null
       }
+      this._truePreloadBusy = false
+      this._truePreloadSeq = (this._truePreloadSeq || 0) + 1
+      if (this._trueCommitTimer) {
+        clearTimeout(this._trueCommitTimer)
+        this._trueCommitTimer = null
+      }
+      if (this._scrollMetricTimer) {
+        clearTimeout(this._scrollMetricTimer)
+        this._scrollMetricTimer = null
+      }
+      this._maxScrollTop = 0
+      this._pageAtBottom = false
+      this._lastScrollY = 0
+      this._autoScrollTop = 0
+      this.scrollTop = 0
+      this.currentPageText = ''
+      this.prevPageText = ''
+      this.nextPageText = ''
+      this.readerBodyVisible = true
+      this.pageModeSliceIndex = 0
+      this._pageSlices = []
+      this.stopAutoMode()
     },
-    handleContinueReading() {
-      if (typeof this.curParaIdx !== 'number' || this.curParaIdx < 0) {
-        this.curParaIdx = 0
-      }
-      if (this.curParaIdx >= this.fullParagraphs.length) {
-        this.curParaIdx = this.fullParagraphs.length - 1
-      }
-      if (this.curParaIdx < this.loadedCount) {
-        this.scroll2historyPara()
-      } else {
-        this.load2historyPara()
-      }
-    },
-    load2historyPara() {
-      if (!this.hasMore) {
-        this.scroll2historyPara()
+    loadChapter(index, pageIndex, sliceIndex, rebuildScrollBody) {
+      this._chapterLoadId = (this._chapterLoadId || 0) + 1
+      const loadId = this._chapterLoadId
+      const targetPage =
+        pageIndex === 'last' ? 'last' : Math.max(0, Number(pageIndex) || 0)
+      const targetSlice =
+        sliceIndex === 'last'
+          ? 'last'
+          : Math.max(0, Number(sliceIndex) || 0)
+      const shouldRebuildScrollBody =
+        !!rebuildScrollBody && !this.pageMode && !this.trueScrollBeta
+      const targetScrollTop = Math.max(
+        0,
+        shouldRebuildScrollBody ? 0 : normalizeNumber(this.resumeScrollTop, 0)
+      )
+      this.currentChapter = Math.max(0, Number(index) || 0)
+      this.currentPageIndex = 0
+      this.isLoading = true
+      this.resetChapterState()
+      this._pendingPageModeSliceIndex = targetSlice
+      this._pendingScrollTop = targetScrollTop
+      this.resumeScrollTop = 0
+      this.updateTitle(this.currentChapter)
+
+      const dirPath = `internal://files/book_data_${this.bookId}`
+      this._filePath = `${dirPath}/${this.currentChapter}.txt`
+
+      if (this.trueScrollBeta) {
+        this.showTrueScrollWindow(
+          this.currentChapter,
+          targetPage === 'last' ? 0 : targetPage
+        )
         return
       }
-      const batchSize = 20
-      const remaining = this.fullParagraphs.length - this.loadedCount
-      const toLoad = Math.min(batchSize, remaining)
-      if (toLoad <= 0) {
-        this.scroll2historyPara()
-        return
-      }
-      const nextBatch = this.fullParagraphs.slice(this.loadedCount, this.loadedCount + toLoad)
-      this.paragraphs = this.paragraphs.concat(nextBatch)
-      this.loadedCount += toLoad
-      if (this.loadedCount >= this.fullParagraphs.length) {
-        this.hasMore = false
-      }
-      const p = Math.floor((this.loadedCount / this.curParaIdx) * 100)
-      this.scrollText = `加载中 ${p >= 98 ? 98 : p}%`
-      if (this.loadedCount > this.curParaIdx) {
-        this.scroll2historyPara()
-      } else {
-        setTimeout(() => { this.load2historyPara() }, 50)
-      }
-    },
-    scroll2historyPara() {
-      const listElement = this.$element('contentList')
-      if (listElement) {
-        const p = (this.loadedCount / this.curParaIdx) * 100
-        this.scrollText = `加载中 ${p >= 99 ? 99 : p}%`
-        setTimeout(() => {
-          listElement.scrollTo({ index: this.curParaIdx })
-          this.isScrolling = false
-          this.scrollText = '加载完成'
-          this.saveProgress()
-        }, 100)
-      } else {
-        this.isScrolling = false
-      }
-    },
-    scrollback() {
-      this.isScrolling = false
-    },
-    scrollToTop() {
-      const listElement = this.$element('contentList')
-      if (listElement) {
-        listElement.scrollTo({ index: 0 })
-      }
-      this.isScrolling = false
-    },
-    loadMore() {
-      if (!this.hasMore) return
-      const batchSize = 20
-      const remaining = this.fullParagraphs.length - this.loadedCount
-      const toLoad = Math.min(batchSize, remaining)
-      const nextBatch = this.fullParagraphs.slice(this.loadedCount, this.loadedCount + toLoad)
-      this.paragraphs = this.paragraphs.concat(nextBatch)
-      this.loadedCount += toLoad
-      if (this.loadedCount >= this.fullParagraphs.length) {
-        this.hasMore = false
-      }
-    },
-    prevChapter() {
-      if (this.currentChapter > 0) {
-        this.currentChapter--
-        this.entryType = ''
-        this.loadChapter(this.currentChapter)
-      } else {
-        prompt.showToast({ message: '已经是第一章了' })
-      }
-    },
-    nextChapter() {
-      if (this.totalChapters > 0 && this.currentChapter >= this.totalChapters - 1) {
-        prompt.showToast({ message: '已经是最后一章了' })
-        return
-      }
-      this.currentChapter++
-      this.entryType = ''
-      this.loadChapter(this.currentChapter)
-    },
-    saveProgress() {
-      const fileName = `book_${this.bookId}.json`
-      const simplePath = `internal://files/${fileName}`
 
-      file.readText({
-        uri: simplePath,
+      if (targetPage === 'last') {
+        this.showPage(0, 0, shouldRebuildScrollBody)
+      } else {
+        this.showPage(targetPage, targetSlice, shouldRebuildScrollBody)
+      }
+    },
+    readPage(pageIndex, callback) {
+      const index = Math.max(0, Number(pageIndex) || 0)
+      const cached = this._pageCache[index]
+      if (cached) {
+        if (callback) callback(cached)
+        return
+      }
+
+      if (this._pageReads[index]) {
+        this._pageReads[index].push(callback)
+        return
+      }
+      this._pageReads[index] = [callback]
+
+      const fixedStart = index * PAGE_BYTES
+      const readStart = Math.max(0, fixedStart - PAGE_LOOKBACK_BYTES)
+      const localStart = fixedStart - readStart
+      const readLength = PAGE_BYTES + PAGE_LOOKBACK_BYTES + PAGE_EXTRA_BYTES
+      const loadId = this._chapterLoadId
+
+      file.readArrayBuffer({
+        uri: this._filePath,
+        position: readStart,
+        length: readLength,
         success: (res) => {
-          let meta = {}
-          try { meta = JSON.parse(res.text) } catch (e) {}
-          meta.currentChapter = this.currentChapter
-          meta.name = this.bookName
-          meta.chapterCount = this.totalChapters
-          meta.curParaIdx = this.curParaIdx
-          file.writeText({ uri: simplePath, text: JSON.stringify(meta) })
+          if (this._chapterLoadId !== loadId) return
+          const raw = res.buffer || new Uint8Array(0)
+          const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+          const hasBytes = bytes.length > localStart
+          const decodedText = hasBytes ? decodeFixedPage(bytes, localStart) : ''
+          const text = cleanPageText(decodedText, index)
+          const hasText = text.replace(/\s/g, '').length > 0
+          const page = {
+            index: index,
+            text: text,
+            exists: hasBytes && hasText,
+            hasNext:
+              bytes.length >= readLength || bytes.length > localStart + PAGE_BYTES,
+          }
+          this._pageCache[index] = page
+          this.flushPageCallbacks(index, page)
         },
         fail: () => {
-          const bookMeta = {
-            id: this.bookId,
-            name: this.bookName,
-            chapterCount: this.totalChapters,
-            currentChapter: this.currentChapter,
-            curParaIdx: this.curParaIdx,
+          if (this._chapterLoadId !== loadId) return
+          const page = {
+            index: index,
+            text: '',
+            exists: false,
+            hasNext: false,
           }
-          file.writeText({ uri: simplePath, text: JSON.stringify(bookMeta) })
+          this._pageCache[index] = page
+          this.flushPageCallbacks(index, page)
         },
       })
     },
+    flushPageCallbacks(index, page) {
+      const callbacks = this._pageReads[index] || []
+      delete this._pageReads[index]
+      for (let i = 0; i < callbacks.length; i++) {
+        if (callbacks[i]) callbacks[i](page)
+      }
+    },
+    clearForceScrollTimer() {
+      if (this._forceScrollTimer) {
+        clearTimeout(this._forceScrollTimer)
+        this._forceScrollTimer = null
+      }
+    },
+    clearBodyResetTimer() {
+      if (this._bodyResetTimer) {
+        clearTimeout(this._bodyResetTimer)
+        this._bodyResetTimer = null
+      }
+    },
+    rebuildScrollBodyAtTop() {
+      this.clearBodyResetTimer()
+      this.clearForceScrollTimer()
+      this.scrollTop = 0
+      this._lastScrollY = 0
+      this._autoScrollTop = 0
+      this._pageAtBottom = false
+      this.readerBodyVisible = true
+      this.activeScrollSlot = this.activeScrollSlot === 1 ? 0 : 1
+      this._scrollResetUntil = Date.now() + 180
+      this._bodyResetTimer = setTimeout(() => {
+        this._bodyResetTimer = null
+        this.scrollTop = 0
+        this.focusCurrentScroll(30)
+      }, 20)
+    },
+    forceScrollTo(top) {
+      const target = Math.max(0, Math.round(normalizeNumber(top, 0)))
+      const current = Math.max(
+        normalizeNumber(this.scrollTop, 0),
+        normalizeNumber(this._lastScrollY, 0)
+      )
+      const kick =
+        target === 0
+          ? current > 1
+            ? Math.round(current)
+            : 1
+          : Math.max(0, target - 1)
+      this.clearForceScrollTimer()
+      this.scrollTop = kick
+      this._forceScrollTimer = setTimeout(() => {
+        this._forceScrollTimer = null
+        this.scrollTop = target
+      }, 30)
+    },
+    syncScrollTopBeforePageTurn() {
+      if (this.trueScrollBeta || this.pageMode) return
+      this.clearForceScrollTimer()
+      this._pendingScrollTop = 0
+      this._pageAtBottom = false
+    },
+    trimPageCache() {
+      const min = this.currentPageIndex - PRELOAD_PAGES
+      const max = this.currentPageIndex + PRELOAD_PAGES
+      for (const key in this._pageCache) {
+        const idx = Number(key)
+        if (idx < min || idx > max) {
+          delete this._pageCache[key]
+        }
+      }
+    },
+    preloadAround(index) {
+      const center = Math.max(0, Number(index) || 0)
+      const preloadId = this._chapterLoadId
+      const preloadSeq = (this._preloadSeq || 0) + 1
+      this._preloadSeq = preloadSeq
+      const tasks = []
+      for (let offset = 1; offset <= PRELOAD_PAGES; offset++) {
+        tasks.push(center + offset)
+        if (offset <= 2) tasks.push(center - offset)
+      }
+      for (let offset = 3; offset <= PRELOAD_PAGES; offset++) {
+        tasks.push(center - offset)
+      }
+      const immediate = Math.min(PRELOAD_IMMEDIATE_PAGES, tasks.length)
+      for (let i = 0; i < immediate; i++) {
+        const pageIndex = tasks[i]
+        if (pageIndex >= 0) this.readPage(pageIndex)
+      }
+      const run = (pos) => {
+        if (
+          pos >= tasks.length ||
+          !this._readerActive ||
+          this.trueScrollBeta ||
+          this._preloadSeq !== preloadSeq ||
+          this._chapterLoadId !== preloadId
+        ) {
+          return
+        }
+        const pageIndex = tasks[pos]
+        if (pageIndex >= 0) this.readPage(pageIndex)
+        setTimeout(() => {
+          run(pos + 1)
+        }, 45)
+      }
+      setTimeout(() => {
+        run(immediate)
+      }, 30)
+      this.trimPageCache()
+    },
+    currentFixedPageHasNext() {
+      const page = this._pageCache && this._pageCache[this.currentPageIndex]
+      return !page || page.hasNext !== false
+    },
+    estimatePageModeLines() {
+      const lh = parseInt(this.readerStyle.lineHeight) || 48
+      const viewport = this.estimateViewportHeight()
+      return Math.max(2, Math.floor((viewport - 18) / lh))
+    },
+    splitPageModeText(text) {
+      const source = (text || '').replace(/\n{3,}/g, '\n\n')
+      if (!source) return ['']
+
+      const fz = parseInt(this.readerStyle.fontSize) || 32
+      const charWidth = Math.max(10, fz * 0.9)
+      const charsPerLine = Math.max(
+        5,
+        Math.floor(this.estimateContentWidth() / charWidth)
+      )
+      const maxLines = this.estimatePageModeLines()
+      const slices = []
+      let current = ''
+      let lineUnits = 0
+      let lineCount = 1
+
+      for (let i = 0; i < source.length; i++) {
+        const ch = source.charAt(i)
+        if (ch === '\r') continue
+
+        if (ch === '\n') {
+          if (lineCount >= maxLines && current.replace(/\s/g, '').length > 0) {
+            slices.push(current.replace(/\s+$/g, ''))
+            current = ''
+            lineUnits = 0
+            lineCount = 1
+          } else {
+            current += ch
+            lineUnits = 0
+            lineCount++
+          }
+          continue
+        }
+
+        const unit = ch.charCodeAt(0) > 255 ? 1 : 0.55
+        let nextLineUnits = lineUnits + unit
+        let nextLineCount = lineCount
+        if (nextLineUnits > charsPerLine) {
+          nextLineCount++
+          nextLineUnits = unit
+        }
+
+        if (nextLineCount > maxLines && current.length > 0) {
+          slices.push(current.replace(/\s+$/g, ''))
+          current = ''
+          lineUnits = 0
+          lineCount = 1
+          i--
+          continue
+        }
+
+        current += ch
+        lineUnits = nextLineUnits
+        lineCount = nextLineCount
+      }
+
+      if (current.length > 0) {
+        slices.push(current.replace(/\s+$/g, ''))
+      }
+
+      return slices.length > 0 ? slices.map((s) => s.replace(/^\s+/g, '')) : ['']
+    },
+    applyPageModeSlice(sliceIndex, allowClamp) {
+      if (!this.pageMode || !this._pageSlices || this._pageSlices.length === 0) {
+        return false
+      }
+      let target =
+        sliceIndex === 'last'
+          ? this._pageSlices.length - 1
+          : Math.max(0, Number(sliceIndex) || 0)
+      if (target >= this._pageSlices.length) {
+        if (!allowClamp) return false
+        target = this._pageSlices.length - 1
+      }
+      this.pageModeSliceIndex = target
+      this.currentPageText = this._pageSlices[target] || ''
+      this.forceScrollTo(0)
+      this.focusCurrentScroll(80)
+      this._lastScrollY = 0
+      this._autoScrollTop = 0
+      this._pageAtBottom = false
+      this.refreshScrollMetricsSoon()
+      this.refreshSwipePreviewTexts()
+      this.saveProgressThrottled()
+      this.resumeAutoMode(500)
+      return true
+    },
+    getPreviewTextForPage(page, sliceIndex) {
+      if (!page || !page.exists) return ''
+      if (!this.pageMode) return page.text || ''
+      const slices = this.splitPageModeText(page.text)
+      if (!slices || slices.length === 0) return ''
+      const target =
+        sliceIndex === 'last'
+          ? slices.length - 1
+          : Math.max(0, Number(sliceIndex) || 0)
+      return slices[Math.min(target, slices.length - 1)] || ''
+    },
+    refreshSwipePreviewTexts() {
+      if (this.trueScrollBeta) {
+        this.prevPageText = ''
+        this.nextPageText = ''
+        return
+      }
+
+      const chapterId = this._chapterLoadId
+      const pageIndex = this.currentPageIndex
+      this.prevPageText = ''
+      this.nextPageText = ''
+
+      if (this.pageMode && this._pageSlices && this.pageModeSliceIndex > 0) {
+        this.prevPageText = this._pageSlices[this.pageModeSliceIndex - 1] || ''
+      } else if (pageIndex > 0) {
+        const prevIndex = pageIndex - 1
+        const cachedPrev = this._pageCache && this._pageCache[prevIndex]
+        if (cachedPrev && cachedPrev.exists) {
+          this.prevPageText = this.getPreviewTextForPage(
+            cachedPrev,
+            this.pageMode ? 'last' : 0
+          )
+        } else {
+          this.readPage(prevIndex, (page) => {
+            if (
+              this._chapterLoadId !== chapterId ||
+              this.currentPageIndex !== pageIndex
+            ) {
+              return
+            }
+            this.prevPageText = this.getPreviewTextForPage(
+              page,
+              this.pageMode ? 'last' : 0
+            )
+          })
+        }
+      }
+
+      if (
+        this.pageMode &&
+        this._pageSlices &&
+        this.pageModeSliceIndex < this._pageSlices.length - 1
+      ) {
+        this.nextPageText = this._pageSlices[this.pageModeSliceIndex + 1] || ''
+        return
+      }
+
+      const current = this._pageCache && this._pageCache[pageIndex]
+      if (current && current.hasNext === false) return
+
+      const nextIndex = pageIndex + 1
+      const cachedNext = this._pageCache && this._pageCache[nextIndex]
+      if (cachedNext && cachedNext.exists) {
+        this.nextPageText = this.getPreviewTextForPage(cachedNext, 0)
+      } else {
+        this.readPage(nextIndex, (page) => {
+          if (
+            this._chapterLoadId !== chapterId ||
+            this.currentPageIndex !== pageIndex
+          ) {
+            return
+          }
+          this.nextPageText = this.getPreviewTextForPage(page, 0)
+        })
+      }
+    },
+    applyLoadedPage(page, sliceIndex, rebuildScrollBody) {
+      const index = Math.max(0, Number(page && page.index) || 0)
+      this.currentPageIndex = index
+      if (this.pageMode) {
+        this._pageSlices = this.splitPageModeText(page.text)
+        const pendingSlice =
+          sliceIndex != null ? sliceIndex : this._pendingPageModeSliceIndex
+        this.applyPageModeSlice(pendingSlice, true)
+      } else {
+        this._pageSlices = []
+        this.pageModeSliceIndex = 0
+        this.currentPageText = page.text
+      }
+      const restoreTop = this.pageMode
+        ? 0
+        : Math.min(
+            Math.max(0, normalizeNumber(this._pendingScrollTop, 0)),
+            Math.max(
+              0,
+              this.estimateTextHeight(page.text) - this.estimateViewportHeight()
+            )
+          )
+      if (rebuildScrollBody && !this.pageMode && !this.trueScrollBeta) {
+        this.rebuildScrollBodyAtTop()
+      } else {
+        this.forceScrollTo(restoreTop)
+        this._lastScrollY = restoreTop
+        this._autoScrollTop = restoreTop
+      }
+      this._pendingScrollTop = 0
+      this._pendingPageModeSliceIndex = 0
+      this._pageAtBottom = false
+      this.isLoading = false
+      this.entryType = ''
+      this.preloadAround(index)
+      this.refreshSwipePreviewTexts()
+      this.saveProgressThrottled()
+      this.refreshScrollMetricsSoon()
+      this.focusCurrentScroll(100)
+      this.resumeAutoMode(500)
+    },
+    showPage(pageIndex, sliceIndex, rebuildScrollBody) {
+      const index = Math.max(0, Number(pageIndex) || 0)
+      const cached = this._pageCache && this._pageCache[index]
+      if (cached && cached.exists) {
+        this.applyLoadedPage(cached, sliceIndex, rebuildScrollBody)
+        return
+      }
+      this.readPage(index, (page) => {
+        if (!page || !page.exists) {
+          if (index > 0) {
+            this.nextChapter()
+          } else {
+            this.currentPageText =
+              '该章节尚未下载\n\n请打开手机端 OrbitV 应用，进入本书详情页继续下载后续章节。'
+            this.currentPageIndex = 0
+            this.isLoading = false
+          }
+          return
+        }
+
+        this.applyLoadedPage(page, sliceIndex, rebuildScrollBody)
+      })
+    },
+    getTrueChunkKey(chapterIndex, chunkIndex) {
+      const chapter = Math.max(0, Number(chapterIndex) || 0)
+      const index = Math.max(0, Number(chunkIndex) || 0)
+      return `${chapter}:${index}`
+    },
+    getTrueChapterPath(chapterIndex) {
+      const chapter = Math.max(0, Number(chapterIndex) || 0)
+      const dirPath = `internal://files/book_data_${this.bookId}`
+      return `${dirPath}/${chapter}.txt`
+    },
+    makeTrueScrollChunk(chunk) {
+      return {
+        chapter: Math.max(0, Number(chunk.chapter) || 0),
+        index: Math.max(0, Number(chunk.index) || 0),
+        text: chunk.text,
+        height: this.estimateTextHeight(chunk.text),
+      }
+    },
+    makeMissingTrueChunk(chapterIndex, chunkIndex) {
+      return {
+        chapter: Math.max(0, Number(chapterIndex) || 0),
+        index: Math.max(0, Number(chunkIndex) || 0),
+        text: '',
+        exists: false,
+        hasNext: false,
+      }
+    },
+    readTrueChunk(chapterIndex, chunkIndex, callback) {
+      if (typeof chunkIndex === 'function') {
+        callback = chunkIndex
+        chunkIndex = chapterIndex
+        chapterIndex = this.currentChapter
+      }
+      const chapter = Math.max(0, Number(chapterIndex) || 0)
+      const index = Math.max(0, Number(chunkIndex) || 0)
+      const key = this.getTrueChunkKey(chapter, index)
+      const cached = this._trueChunkCache[key]
+      if (cached) {
+        if (callback) callback(cached)
+        return
+      }
+      if (this.totalChapters > 0 && chapter >= this.totalChapters) {
+        if (callback) callback(this.makeMissingTrueChunk(chapter, index))
+        return
+      }
+
+      if (this._trueChunkReads[key]) {
+        this._trueChunkReads[key].push(callback)
+        return
+      }
+      this._trueChunkReads[key] = [callback]
+
+      const fixedStart = index * TRUE_SCROLL_CHUNK_BYTES
+      const readStart = Math.max(0, fixedStart - PAGE_LOOKBACK_BYTES)
+      const localStart = fixedStart - readStart
+      const readLength =
+        TRUE_SCROLL_CHUNK_BYTES + PAGE_LOOKBACK_BYTES + PAGE_EXTRA_BYTES
+      const loadId = this._chapterLoadId
+
+      file.readArrayBuffer({
+        uri: this.getTrueChapterPath(chapter),
+        position: readStart,
+        length: readLength,
+        success: (res) => {
+          if (this._chapterLoadId !== loadId) return
+          const raw = res.buffer || new Uint8Array(0)
+          const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+          const hasBytes = bytes.length > localStart
+          const decodedText = hasBytes
+            ? decodeFixedBytes(bytes, localStart, TRUE_SCROLL_CHUNK_BYTES)
+            : ''
+          const text = cleanPageText(decodedText, index)
+          const chunk = {
+            chapter: chapter,
+            index: index,
+            text: text,
+            exists: hasBytes,
+            hasNext:
+              bytes.length >= readLength ||
+              bytes.length > localStart + TRUE_SCROLL_CHUNK_BYTES,
+          }
+          if (chunk.exists && !chunk.hasNext) {
+            this._trueLastChunkIndexCache[chapter] = index
+          }
+          this._trueChunkCache[key] = chunk
+          this.flushTrueChunkCallbacks(key, chunk)
+        },
+        fail: () => {
+          if (this._chapterLoadId !== loadId) return
+          const chunk = this.makeMissingTrueChunk(chapter, index)
+          this._trueChunkCache[key] = chunk
+          this.flushTrueChunkCallbacks(key, chunk)
+        },
+      })
+    },
+    flushTrueChunkCallbacks(key, chunk) {
+      const callbacks = this._trueChunkReads[key] || []
+      delete this._trueChunkReads[key]
+      for (let i = 0; i < callbacks.length; i++) {
+        if (callbacks[i]) callbacks[i](chunk)
+      }
+    },
+    rebuildTrueScrollText() {
+      const parts = []
+      for (let i = 0; i < this._trueChunks.length; i++) {
+        if (
+          i > 0 &&
+          this._trueChunks[i].chapter !== this._trueChunks[i - 1].chapter
+        ) {
+          parts.push('\n\n')
+        }
+        parts.push(this._trueChunks[i].text || '')
+      }
+      this.currentPageText = parts.join('')
+    },
+    getTrueFirstChunk() {
+      if (!this._trueChunks || this._trueChunks.length === 0) return null
+      return this._trueChunks[0]
+    },
+    getTrueLastChunk() {
+      if (!this._trueChunks || this._trueChunks.length === 0) return null
+      return this._trueChunks[this._trueChunks.length - 1]
+    },
+    updateTrueScrollIndex() {
+      const first = this.getTrueFirstChunk()
+      if (!first) return
+      const nextChapter = Math.max(0, Number(first.chapter) || 0)
+      const chapterChanged = this.currentChapter !== nextChapter
+      this.currentChapter = nextChapter
+      this.currentPageIndex = Math.max(0, Number(first.index) || 0)
+      if (chapterChanged) this.updateTitle(this.currentChapter)
+    },
+    showTrueScrollWindow(chapterIndex, chunkIndex) {
+      if (chunkIndex == null) {
+        chunkIndex = chapterIndex
+        chapterIndex = this.currentChapter
+      }
+      const chapter = Math.max(0, Number(chapterIndex) || 0)
+      const index = Math.max(0, Number(chunkIndex) || 0)
+      this.readTrueChunk(chapter, index, (chunk) => {
+        if (!this.trueScrollBeta) {
+          this.currentChapter = chapter
+          this.showPage(Math.floor(index * TRUE_SCROLL_CHUNK_BYTES / PAGE_BYTES))
+          return
+        }
+        if (!chunk || !chunk.exists) {
+          if (index > 0) {
+            this.showTrueScrollWindow(chapter, 0)
+          } else {
+            this.currentPageText =
+              '该章节尚未下载\n\n请打开手机端 OrbitV 应用，进入本书详情页继续下载后续章节。'
+            this.currentPageIndex = 0
+            this.isLoading = false
+          }
+          return
+        }
+
+        this._trueChunks = [this.makeTrueScrollChunk(chunk)]
+        this._trueEndOfChapter = false
+        this.currentChapter = chapter
+        this.currentPageIndex = index
+        this.forceScrollTo(0)
+        this._lastScrollY = 0
+        this._autoScrollTop = 0
+        this._pageAtBottom = false
+        this.updateTitle(this.currentChapter)
+        this.rebuildTrueScrollText()
+        this.isLoading = false
+        this.entryType = ''
+        this.refreshScrollMetricsSoon()
+        this.focusCurrentScroll(100)
+        this.saveProgressThrottled()
+        this.ensureTrueScrollAhead(true)
+        this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
+        this.resumeAutoMode(500)
+      })
+    },
+    preloadTrueScrollCache() {
+      if (!this._trueChunks || this._trueChunks.length === 0) return
+      this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
+      this.trimTrueChunkCache()
+    },
+    trimTrueChunkCache() {
+      const first = this.getTrueFirstChunk()
+      const last = this.getTrueLastChunk()
+      if (!first || !last) return
+      const visible = {}
+      for (let i = 0; i < this._trueChunks.length; i++) {
+        const item = this._trueChunks[i]
+        visible[this.getTrueChunkKey(item.chapter, item.index)] = true
+      }
+      const minChapter = Math.max(0, first.chapter - 1)
+      const maxChapter = last.chapter + 1
+      const minIndex = Math.max(0, first.index - TRUE_SCROLL_PREFETCH_BEHIND)
+      const maxIndex = last.index + TRUE_SCROLL_PREFETCH_AHEAD
+      const prevLastIndex = this._trueLastChunkIndexCache[first.chapter - 1]
+      for (const key in this._trueChunkCache) {
+        if (visible[key]) continue
+        const parts = key.split(':')
+        const chapter = Number(parts[0])
+        const index = Number(parts[1])
+        let keep = false
+        if (
+          chapter === first.chapter &&
+          index >= minIndex &&
+          (first.chapter !== last.chapter || index <= maxIndex)
+        ) {
+          keep = true
+        } else if (
+          chapter === last.chapter &&
+          index <= maxIndex &&
+          (first.chapter !== last.chapter || index >= minIndex)
+        ) {
+          keep = true
+        } else if (chapter === last.chapter + 1 && index < TRUE_SCROLL_PREFETCH_AHEAD) {
+          keep = true
+        } else if (
+          chapter === first.chapter - 1 &&
+          typeof prevLastIndex === 'number' &&
+          index >= prevLastIndex - TRUE_SCROLL_PREFETCH_BEHIND
+        ) {
+          keep = true
+        } else if (chapter < minChapter || chapter > maxChapter) {
+          keep = false
+        }
+        if (keep) continue
+        delete this._trueChunkCache[key]
+      }
+    },
+    getTrueScrollRenderLimit() {
+      return this._maxScrollTop <= 1
+        ? TRUE_SCROLL_FILL_CHUNKS
+        : TRUE_SCROLL_RENDER_CHUNKS
+    },
+    preloadTrueScrollAheadCache(count) {
+      if (!this.trueScrollBeta || !this._readerActive) return
+      if (this._truePreloadBusy) return
+      const last = this.getTrueLastChunk()
+      if (!last || this._trueEndOfChapter) return
+
+      let remain = Math.max(1, Number(count) || TRUE_SCROLL_PREFETCH_AHEAD)
+      let cursorChapter = last.chapter
+      let cursorIndex = last.index
+      const loadId = this._chapterLoadId
+      const seq = (this._truePreloadSeq || 0) + 1
+      this._truePreloadSeq = seq
+      this._truePreloadBusy = true
+
+      const step = () => {
+        this._truePreloadTimer = null
+        if (
+          !this.trueScrollBeta ||
+          !this._readerActive ||
+          this._chapterLoadId !== loadId ||
+          this._truePreloadSeq !== seq
+        ) {
+          this._truePreloadBusy = false
+          return
+        }
+        if (remain <= 0) {
+          this._truePreloadBusy = false
+          this.trimTrueChunkCache()
+          return
+        }
+
+        this.getNextTrueChunk(cursorChapter, cursorIndex, (chunk) => {
+          if (
+            !this.trueScrollBeta ||
+            !this._readerActive ||
+            this._chapterLoadId !== loadId ||
+            this._truePreloadSeq !== seq
+          ) {
+            this._truePreloadBusy = false
+            return
+          }
+          if (!chunk || !chunk.exists) {
+            this._truePreloadBusy = false
+            this.trimTrueChunkCache()
+            return
+          }
+          cursorChapter = chunk.chapter
+          cursorIndex = chunk.index
+          remain--
+          this._truePreloadTimer = setTimeout(step, 24)
+        })
+      }
+
+      this._truePreloadTimer = setTimeout(step, 20)
+    },
+    getNextTrueChunk(chapterIndex, chunkIndex, callback) {
+      const chapter = Math.max(0, Number(chapterIndex) || 0)
+      const index = Math.max(0, Number(chunkIndex) || 0)
+      this.readTrueChunk(chapter, index + 1, (chunk) => {
+        if (chunk && chunk.exists) {
+          callback(chunk)
+          return
+        }
+        this._trueLastChunkIndexCache[chapter] = index
+        const nextChapter = chapter + 1
+        if (this.totalChapters > 0 && nextChapter >= this.totalChapters) {
+          callback(null)
+          return
+        }
+        this.readTrueChunk(nextChapter, 0, (nextChunk) => {
+          callback(nextChunk && nextChunk.exists ? nextChunk : null)
+        })
+      })
+    },
+    getPrevTrueChunk(chapterIndex, chunkIndex, callback) {
+      const chapter = Math.max(0, Number(chapterIndex) || 0)
+      const index = Math.max(0, Number(chunkIndex) || 0)
+      if (index > 0) {
+        this.readTrueChunk(chapter, index - 1, (chunk) => {
+          callback(chunk && chunk.exists ? chunk : null)
+        })
+        return
+      }
+      if (chapter <= 0) {
+        callback(null)
+        return
+      }
+      const prevChapter = chapter - 1
+      const lastIndex = this._trueLastChunkIndexCache[prevChapter]
+      if (typeof lastIndex !== 'number' || lastIndex < 0) {
+        callback(null)
+        return
+      }
+      this.readTrueChunk(prevChapter, lastIndex, (chunk) => {
+        callback(chunk && chunk.exists ? chunk : null)
+      })
+    },
+    ensureTrueScrollAhead(force) {
+      if (!this.trueScrollBeta || this._trueWindowBusy || this._trueEndOfChapter) return
+      if (!this._trueChunks || this._trueChunks.length === 0) return
+
+      const viewport = this.estimateViewportHeight()
+      const nearBottom =
+        this._maxScrollTop - this._lastScrollY <
+        Math.max(TRUE_SCROLL_EDGE_BUFFER, viewport * TRUE_SCROLL_AHEAD_VIEWPORTS)
+      const needFill = this._trueChunks.length < this.getTrueScrollRenderLimit()
+      if (!force && !needFill && !nearBottom) {
+        return
+      }
+      const now = Date.now()
+      if (!force && now - (this._trueLastAheadAt || 0) < 220) return
+      this._trueLastAheadAt = now
+      this.appendTrueScrollChunk(force || needFill || nearBottom)
+    },
+    appendTrueScrollChunk(force) {
+      if (this._trueWindowBusy || this._trueEndOfChapter) return
+      const renderLimit = this.getTrueScrollRenderLimit()
+      const firstHeight = this._trueChunks[0] ? this._trueChunks[0].height || 0 : 0
+      const canDropHead = this._lastScrollY > firstHeight + 60
+      const viewport = this.estimateViewportHeight()
+      const nearBottom =
+        this._maxScrollTop - this._lastScrollY <
+        Math.max(TRUE_SCROLL_EDGE_BUFFER, viewport * TRUE_SCROLL_AHEAD_VIEWPORTS)
+      if (this._trueChunks.length >= TRUE_SCROLL_HARD_CHUNKS && !canDropHead) return
+      if (this._trueChunks.length >= renderLimit && !canDropHead && !nearBottom) return
+
+      const last = this.getTrueLastChunk()
+      if (!last) return
+      const loadId = this._chapterLoadId
+      this._trueWindowBusy = true
+      this.getNextTrueChunk(last.chapter, last.index, (chunk) => {
+        if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
+          this._trueWindowBusy = false
+          return
+        }
+        if (!chunk || !chunk.exists) {
+          this._trueEndOfChapter = true
+          this._trueWindowBusy = false
+          return
+        }
+
+        this._trueEndOfChapter = false
+        this._trueChunks.push(this.makeTrueScrollChunk(chunk))
+        if (this._trueCommitTimer) clearTimeout(this._trueCommitTimer)
+        this._trueCommitTimer = setTimeout(() => {
+          this._trueCommitTimer = null
+          if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
+            this._trueWindowBusy = false
+            return
+          }
+          let removedHeight = 0
+          while (
+            this._trueChunks.length > renderLimit &&
+            this._lastScrollY > ((this._trueChunks[0] && this._trueChunks[0].height) || 0) + 60
+          ) {
+            const removed = this._trueChunks.shift()
+            removedHeight += removed && removed.height ? removed.height : 0
+          }
+          while (this._trueChunks.length > TRUE_SCROLL_HARD_CHUNKS) {
+            this._trueChunks.pop()
+          }
+          if (removedHeight > 0) {
+            const nextTop = Math.max(0, Math.round((this._lastScrollY || 0) - removedHeight))
+            this._lastScrollY = nextTop
+            this._autoScrollTop = nextTop
+            this.scrollTop = nextTop
+          }
+          this.rebuildTrueScrollText()
+          this.updateTrueScrollIndex()
+          this.refreshScrollMetricsSoon()
+          this.saveProgressThrottled()
+          this._trueWindowBusy = false
+          this.trimTrueChunkCache()
+          this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
+          if (this.autoMode && !this._autoTimer) this.resumeAutoMode(180)
+          if (this._trueChunks.length < this.getTrueScrollRenderLimit()) {
+            setTimeout(() => {
+              if (this._chapterLoadId === loadId) this.ensureTrueScrollAhead(true)
+            }, 120)
+          }
+        }, TRUE_SCROLL_COMMIT_DELAY)
+      })
+    },
+    ensureTrueScrollBehind(force) {
+      if (!this.trueScrollBeta || this._trueWindowBusy) return
+      if (!this._trueChunks || this._trueChunks.length === 0) return
+      if (!force && this._lastScrollY > 90) return
+      const now = Date.now()
+      if (!force && now - (this._trueLastBehindAt || 0) < 350) return
+      this._trueLastBehindAt = now
+      this.prependTrueScrollChunk()
+    },
+    prependTrueScrollChunk() {
+      if (this._trueWindowBusy) return
+      const first = this.getTrueFirstChunk()
+      if (!first) return
+      const loadId = this._chapterLoadId
+      this._trueWindowBusy = true
+      this.getPrevTrueChunk(first.chapter, first.index, (chunk) => {
+        if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
+          this._trueWindowBusy = false
+          return
+        }
+        if (!chunk || !chunk.exists) {
+          this._trueWindowBusy = false
+          return
+        }
+
+        const item = this.makeTrueScrollChunk(chunk)
+        this._trueChunks.unshift(item)
+        if (this._trueCommitTimer) clearTimeout(this._trueCommitTimer)
+        this._trueCommitTimer = setTimeout(() => {
+          this._trueCommitTimer = null
+          if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
+            this._trueWindowBusy = false
+            return
+          }
+          while (this._trueChunks.length > TRUE_SCROLL_HARD_CHUNKS) {
+            this._trueChunks.pop()
+          }
+          const nextTop = Math.max(0, Math.round((this._lastScrollY || 0) + item.height))
+          this._lastScrollY = nextTop
+          this._autoScrollTop = nextTop
+          this.scrollTop = nextTop
+          this._trueEndOfChapter = false
+          this.rebuildTrueScrollText()
+          this.updateTrueScrollIndex()
+          this.refreshScrollMetricsSoon()
+          this.saveProgressThrottled()
+          this._trueWindowBusy = false
+          this.trimTrueChunkCache()
+          this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
+          if (this.autoMode && !this._autoTimer) this.resumeAutoMode(180)
+        }, TRUE_SCROLL_COMMIT_DELAY)
+      })
+    },
+    trimTrueScrollWindow(force) {
+      if (!this.trueScrollBeta) return
+      if (force) {
+        this.ensureTrueScrollAhead(false)
+        if (this._lastScrollY < 40) this.ensureTrueScrollBehind(false)
+      }
+    },
+    handleTrueScroll(scrollY) {
+      this._lastScrollY = Math.max(0, scrollY || 0)
+      if (!this._autoTimer) this._autoScrollTop = this._lastScrollY
+      const now = Date.now()
+      if (now - (this._trueLastEnsureAt || 0) < TRUE_SCROLL_ENSURE_THROTTLE) return
+      this._trueLastEnsureAt = now
+      const viewport = this.estimateViewportHeight()
+      this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
+      if (this._lastScrollY < TRUE_SCROLL_EDGE_BUFFER) {
+        this.ensureTrueScrollBehind(false)
+      }
+      if (
+        this._maxScrollTop - this._lastScrollY <
+        Math.max(TRUE_SCROLL_EDGE_BUFFER, viewport * TRUE_SCROLL_AHEAD_VIEWPORTS)
+      ) {
+        this.ensureTrueScrollAhead(false)
+      }
+    },
+    nextPage(fromAuto) {
+      if (this.isLoading) return
+      if (!fromAuto) {
+        this.pauseAutoMode()
+        this.syncScrollTopBeforePageTurn()
+      }
+      if (this.trueScrollBeta) {
+        this.resumeAutoMode(300)
+        return
+      }
+      if (
+        !fromAuto &&
+        this._returnChapterOnNext != null &&
+        this.currentPageIndex === 0 &&
+        (!this.pageMode || this.pageModeSliceIndex === 0)
+      ) {
+        const targetChapter = this._returnChapterOnNext
+        this._returnChapterOnNext = null
+        this.loadChapter(targetChapter, 0, 0, !this.pageMode)
+        return
+      }
+      if (!fromAuto) this._returnChapterOnNext = null
+      if (this.pageMode && this.applyPageModeSlice(this.pageModeSliceIndex + 1)) {
+        return
+      }
+      if (!this.currentFixedPageHasNext()) {
+        this.nextChapter(!fromAuto && !this.pageMode)
+        return
+      }
+      const nextIndex = this.currentPageIndex + 1
+      const cached = this._pageCache && this._pageCache[nextIndex]
+      if (cached && cached.exists) {
+        this.applyLoadedPage(cached, 0, !fromAuto && !this.pageMode)
+        return
+      }
+      this.readPage(nextIndex, (page) => {
+        if (page && page.exists) {
+          this.applyLoadedPage(page, 0, !fromAuto && !this.pageMode)
+        } else {
+          this.nextChapter(!fromAuto && !this.pageMode)
+        }
+      })
+    },
+    prevPage() {
+      if (this.isLoading) return
+      this.pauseAutoMode()
+      this.syncScrollTopBeforePageTurn()
+      if (this.trueScrollBeta) {
+        this.resumeAutoMode(300)
+        return
+      }
+      if (this.pageMode && this.pageModeSliceIndex > 0) {
+        this._returnChapterOnNext = null
+        this.applyPageModeSlice(this.pageModeSliceIndex - 1)
+        return
+      }
+      if (this.currentPageIndex > 0) {
+        this._returnChapterOnNext = null
+        const prevIndex = this.currentPageIndex - 1
+        const cached = this._pageCache && this._pageCache[prevIndex]
+        if (cached && cached.exists) {
+          this.applyLoadedPage(
+            cached,
+            this.pageMode ? 'last' : 0,
+            !this.pageMode
+          )
+        } else {
+          this.showPage(prevIndex, this.pageMode ? 'last' : 0, !this.pageMode)
+        }
+      } else if (this.currentChapter > 0) {
+        const returnChapter = this.currentChapter
+        this._returnChapterOnNext = returnChapter
+        this.currentChapter--
+        this.loadChapter(this.currentChapter, 0, 0, !this.pageMode)
+      } else {
+        prompt.showToast({ message: '已经是第一页了' })
+        this.resumeAutoMode(600)
+      }
+    },
+    prevChapter(resetScrollBody) {
+      this.pauseAutoMode()
+      this._returnChapterOnNext = null
+      if (this.currentChapter > 0) {
+        this.currentChapter--
+        this.loadChapter(this.currentChapter, 0, 0, resetScrollBody !== false)
+      } else {
+        prompt.showToast({ message: '已经是第一章了' })
+        this.resumeAutoMode(600)
+      }
+    },
+    nextChapter(resetScrollBody) {
+      this.pauseAutoMode()
+      this._returnChapterOnNext = null
+      if (
+        this.totalChapters > 0 &&
+        this.currentChapter >= this.totalChapters - 1
+      ) {
+        prompt.showToast({ message: '已经是最后一章了' })
+        this.stopAutoMode()
+        return
+      }
+      this.currentChapter++
+      this.loadChapter(this.currentChapter, 0, 0, resetScrollBody !== false)
+    },
+    estimateViewportHeight() {
+      const width = this.devWindowWidth || 466
+      const height = this.devWindowHeight || 466
+      const scale = 466 / width
+      const cssHeight = height * scale
+      const isRound = this.$device && this.$device.deviceType === 'watch-round'
+      const hudHeight = isRound ? 150 : 118
+      return Math.max(180, cssHeight - hudHeight)
+    },
+    estimateContentWidth() {
+      const isRound = this.$device && this.$device.deviceType === 'watch-round'
+      return isRound ? 314 : 410
+    },
+    estimateTextHeight(text) {
+      const fz = parseInt(this.readerStyle.fontSize) || 32
+      const lh = parseInt(this.readerStyle.lineHeight) || 48
+      const charWidth = Math.max(10, fz * 0.9)
+      const charsPerLine = Math.max(5, Math.floor(this.estimateContentWidth() / charWidth))
+      const lines = (text || '').split('\n')
+      let count = 0
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i] || ''
+        let units = 0
+        for (let j = 0; j < line.length; j++) {
+          units += line.charCodeAt(j) > 255 ? 1 : 0.55
+        }
+        count += Math.max(1, Math.ceil(units / charsPerLine))
+      }
+      return count * lh + 24
+    },
+    estimateTrueScrollHeight() {
+      if (!this._trueChunks || this._trueChunks.length === 0) return 0
+      let height = 24
+      for (let i = 0; i < this._trueChunks.length; i++) {
+        height += this._trueChunks[i].height || 0
+        if (
+          i > 0 &&
+          this._trueChunks[i].chapter !== this._trueChunks[i - 1].chapter
+        ) {
+          height += (parseInt(this.readerStyle.lineHeight) || 48) * 2
+        }
+      }
+      return height
+    },
+    estimateMaxScrollTop() {
+      if (this.trueScrollBeta) {
+        return Math.max(
+          0,
+          this.estimateTrueScrollHeight() - this.estimateViewportHeight()
+        )
+      }
+      return Math.max(
+        0,
+        this.estimateTextHeight(this.currentPageText) - this.estimateViewportHeight()
+      )
+    },
+    refreshScrollMetricsSoon() {
+      this._maxScrollTop = this.estimateMaxScrollTop()
+      if (this._scrollMetricTimer) clearTimeout(this._scrollMetricTimer)
+      const delay = this.trueScrollBeta ? 180 : 80
+      this._scrollMetricTimer = setTimeout(() => {
+        this._scrollMetricTimer = null
+        this.refreshScrollMetrics()
+      }, delay)
+    },
+    refreshScrollMetrics() {
+      const id = this.getCurrentScrollId()
+      const el = this.$element && this.$element(id)
+      if (!el || !el.getScrollRect) {
+        this._maxScrollTop = this.estimateMaxScrollTop()
+        return
+      }
+      el.getScrollRect({
+        success: (res) => {
+          const estimated = this.estimateMaxScrollTop()
+          const height = normalizeNumber(res && res.height, 0)
+          const measured = Math.max(0, height - this.estimateViewportHeight())
+          const maxTop = this.trueScrollBeta
+            ? Math.max(measured, estimated)
+            : measured
+          this._maxScrollTop = maxTop
+          if (maxTop <= 1) {
+            this._pageAtBottom = true
+            if (this.trueScrollBeta) {
+              this.ensureTrueScrollAhead(true)
+              this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
+            } else if (this.autoMode) {
+              this.scheduleAutoTurn()
+            }
+          } else if (this.trueScrollBeta && this.autoMode && !this._autoTimer) {
+            this.resumeAutoMode(120)
+          }
+        },
+      })
+    },
+    canAutoRun() {
+      return !!(
+        this.autoMode &&
+        this._readerActive &&
+        !this.isLoading &&
+        !this.showReadTip &&
+        !this._readerTouching
+      )
+    },
+    clearAutoTimer() {
+      if (this._autoTimer) {
+        clearInterval(this._autoTimer)
+        this._autoTimer = null
+      }
+      this._lastAutoTickAt = 0
+    },
+    clearAutoTurnTimer() {
+      if (this._autoTurnTimer) {
+        clearTimeout(this._autoTurnTimer)
+        this._autoTurnTimer = null
+      }
+    },
+    stopAutoMode() {
+      this.clearAutoTimer()
+      this.clearAutoTurnTimer()
+      if (this._autoResumeTimer) {
+        clearTimeout(this._autoResumeTimer)
+        this._autoResumeTimer = null
+      }
+      if (this._trueNextChapterTimer) {
+        clearTimeout(this._trueNextChapterTimer)
+        this._trueNextChapterTimer = null
+      }
+      if (this._truePreloadTimer) {
+        clearTimeout(this._truePreloadTimer)
+        this._truePreloadTimer = null
+      }
+      this._truePreloadBusy = false
+      this._truePreloadSeq = (this._truePreloadSeq || 0) + 1
+      if (this._trueCommitTimer) {
+        clearTimeout(this._trueCommitTimer)
+        this._trueCommitTimer = null
+        this._trueWindowBusy = false
+      }
+      if (this._scrollMetricTimer) {
+        clearTimeout(this._scrollMetricTimer)
+        this._scrollMetricTimer = null
+      }
+    },
+    pauseAutoMode() {
+      this.clearAutoTimer()
+      this.clearAutoTurnTimer()
+      if (this._autoResumeTimer) {
+        clearTimeout(this._autoResumeTimer)
+        this._autoResumeTimer = null
+      }
+      if (this._trueNextChapterTimer) {
+        clearTimeout(this._trueNextChapterTimer)
+        this._trueNextChapterTimer = null
+      }
+      if (!this.trueScrollBeta && this._truePreloadTimer) {
+        clearTimeout(this._truePreloadTimer)
+        this._truePreloadTimer = null
+      }
+    },
+    resumeAutoMode(delay) {
+      if (!this.autoMode) return
+      if (this._autoResumeTimer) clearTimeout(this._autoResumeTimer)
+      this._autoResumeTimer = setTimeout(() => {
+        this._autoResumeTimer = null
+        this.startAutoScroll()
+      }, delay || 300)
+    },
+    startAutoScroll() {
+      this.clearAutoTimer()
+      if (!this.canAutoRun()) return
+      if (this.trueScrollBeta) {
+        this.ensureTrueScrollAhead(true)
+        this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
+        this._autoScrollTop = normalizeNumber(this._lastScrollY, 0)
+        this._lastAutoTickAt = Date.now()
+        this._autoTimer = setInterval(() => {
+          this.runAutoScrollTick()
+        }, AUTO_TICK_MS)
+        return
+      }
+      if (this.pageMode) {
+        this.scheduleAutoTurn()
+        return
+      }
+      if (this._pageAtBottom || this._maxScrollTop <= 1) {
+        this.scheduleAutoTurn()
+        return
+      }
+      this._autoScrollTop = normalizeNumber(this._lastScrollY, 0)
+      this._lastAutoTickAt = Date.now()
+      this._autoTimer = setInterval(() => {
+        this.runAutoScrollTick()
+      }, AUTO_TICK_MS)
+    },
+    runAutoScrollTick() {
+      if (!this.canAutoRun()) {
+        this.clearAutoTimer()
+        return
+      }
+      if (this.trueScrollBeta) {
+        this.runTrueScrollTick()
+        return
+      }
+      if (this.pageMode) {
+        this.scheduleAutoTurn()
+        return
+      }
+      if (this._maxScrollTop <= 1) {
+        this.scheduleAutoTurn()
+        return
+      }
+
+      const now = Date.now()
+      let elapsed = now - (this._lastAutoTickAt || now)
+      if (elapsed <= 0 || elapsed > 300) elapsed = AUTO_TICK_MS
+      this._lastAutoTickAt = now
+
+      const speed = this.normalizeSpeed(this.autoScrollSpeed, 8)
+      let next = this._autoScrollTop + (speed * elapsed) / 1000
+      if (next >= this._maxScrollTop - 1) {
+        next = this._maxScrollTop
+        this._pageAtBottom = true
+      }
+      this._autoScrollTop = next
+      const rounded = Math.round(next)
+      if (rounded !== this.scrollTop) {
+        this.scrollTop = rounded
+        this._lastScrollY = rounded
+      }
+      if (this._pageAtBottom) {
+        this.scheduleAutoTurn()
+      }
+    },
+    runTrueScrollTick() {
+      const now = Date.now()
+      let elapsed = now - (this._lastAutoTickAt || now)
+      if (elapsed <= 0 || elapsed > 300) elapsed = AUTO_TICK_MS
+      this._lastAutoTickAt = now
+
+      const viewport = this.estimateViewportHeight()
+      const edge = Math.max(
+        TRUE_SCROLL_EDGE_BUFFER,
+        viewport * TRUE_SCROLL_AHEAD_VIEWPORTS
+      )
+      this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
+      if (this._maxScrollTop - this._lastScrollY < edge) {
+        this.ensureTrueScrollAhead(false)
+      }
+
+      if (this._maxScrollTop <= 1) {
+        if (this._trueEndOfChapter) this.clearAutoTimer()
+        else this.ensureTrueScrollAhead(true)
+        return
+      }
+
+      let current = normalizeNumber(this._autoScrollTop, this._lastScrollY || 0)
+      if (current > this._maxScrollTop) current = this._maxScrollTop
+      if (current >= this._maxScrollTop - 1) {
+        if (this._trueEndOfChapter) this.clearAutoTimer()
+        else this.ensureTrueScrollAhead(true)
+        return
+      }
+
+      const speed = this.normalizeSpeed(this.autoScrollSpeed, 8)
+      let next = current + (speed * elapsed) / 1000
+      if (next > this._maxScrollTop) next = this._maxScrollTop
+      this._autoScrollTop = next
+      const rounded = Math.round(next)
+      if (rounded !== this.scrollTop) {
+        this.scrollTop = rounded
+        this._lastScrollY = rounded
+      }
+      if (this._maxScrollTop - this._lastScrollY < edge) {
+        this.ensureTrueScrollAhead(false)
+      }
+    },
+    scheduleAutoTurn() {
+      if (!this.canAutoRun() || this._autoTurnTimer) return
+      this.clearAutoTimer()
+      this._autoTurnTimer = setTimeout(() => {
+        this._autoTurnTimer = null
+        if (this.canAutoRun()) this.nextPage(true)
+      }, this.normalizeMs(this.autoPageDelayMs, 3000))
+    },
+    handleScrollA(evt) {
+      this.handleScrollForSlot(0, evt)
+    },
+    handleScrollB(evt) {
+      this.handleScrollForSlot(1, evt)
+    },
+    handleScrollBottomA() {
+      this.handleScrollBottomForSlot(0)
+    },
+    handleScrollBottomB() {
+      this.handleScrollBottomForSlot(1)
+    },
+    handleScrollForSlot(slot, evt) {
+      if (slot !== this.activeScrollSlot) return
+      if (Date.now() < (this._scrollResetUntil || 0)) {
+        const y = normalizeNumber(evt && evt.scrollY, 0)
+        if (y > 2) {
+          this.scrollTop = 0
+          this._lastScrollY = 0
+          this._autoScrollTop = 0
+          this._pageAtBottom = false
+          return
+        }
+      }
+      this.handleScroll(evt)
+    },
+    handleScrollBottomForSlot(slot) {
+      if (slot !== this.activeScrollSlot) return
+      this.handleScrollBottom()
+    },
+    resetPageSwipe() {
+      this.swipeIndex = 0
+      const el = this.$element && this.$element('pageSwipe')
+      if (el && el.swipeTo) {
+        try {
+          el.swipeTo({ index: 0, behavior: 'instant' })
+        } catch (e) {}
+      }
+      this.focusCurrentScroll(30)
+    },
+    getSwipeEventIndex(evt) {
+      if (!evt) return 0
+      if (evt.index != null) return Number(evt.index)
+      if (evt.currentIndex != null) return Number(evt.currentIndex)
+      if (evt.detail && evt.detail.index != null) return Number(evt.detail.index)
+      return 0
+    },
+    handlePageSwipeCrown() {
+      this._ignoreSwipeChangeUntil = Date.now() + 500
+      this.resetPageSwipe()
+      this.focusCurrentScroll(0)
+    },
+    handlePageSwipeChange(evt) {
+      const index = this.getSwipeEventIndex(evt)
+      if (this._swiperResetting) {
+        if (index === 0) this._swiperResetting = false
+        return
+      }
+      if (index === 0) return
+      if (Date.now() < (this._ignoreSwipeChangeUntil || 0)) {
+        this.resetPageSwipe()
+        this.focusCurrentScroll(0)
+        return
+      }
+
+      this._swiperResetting = true
+      this.resetPageSwipe()
+
+      if (this.isLoading || this.trueScrollBeta || this.showReadTip) {
+        this.resumeAutoMode(400)
+      } else {
+        this.nextPage(false)
+      }
+
+      setTimeout(() => {
+        this._swiperResetting = false
+        this.resetPageSwipe()
+      }, 80)
+    },
+    handleScroll(evt) {
+      if (!evt) return
+      const y = normalizeNumber(evt.scrollY, 0)
+      if (this.trueScrollBeta) {
+        this.handleTrueScroll(y)
+        return
+      }
+      if (this.pageMode) {
+        this._lastScrollY = 0
+        this._autoScrollTop = 0
+        return
+      }
+      this._lastScrollY = y
+      if (!this._autoTimer) this._autoScrollTop = y
+      if (this._maxScrollTop > 1 && y >= this._maxScrollTop - 2) {
+        this._pageAtBottom = true
+        if (this.autoMode && !this._readerTouching) this.scheduleAutoTurn()
+      } else {
+        this._pageAtBottom = false
+      }
+    },
+    handleScrollBottom() {
+      if (this.trueScrollBeta) {
+        this.ensureTrueScrollAhead(true)
+        this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
+        return
+      }
+      if (this.pageMode) {
+        if (this.autoMode && !this._readerTouching) this.scheduleAutoTurn()
+        return
+      }
+      this._pageAtBottom = true
+      if (this.autoMode && !this._readerTouching) {
+        this.scheduleAutoTurn()
+      }
+    },
+    handleTouchStart(e) {
+      this._readerTouching = true
+      this._touchMoved = false
+      this.pauseAutoMode()
+      this.focusCurrentScroll(0)
+      if (!this.trueScrollBeta && !this.isLoading) {
+        this.preloadAround(this.currentPageIndex)
+        this.refreshSwipePreviewTexts()
+      }
+      const t = e && e.touches && e.touches[0]
+      this._touchX = t ? t.clientX || t.pageX || t.screenX || 0 : 0
+      this._touchY = t ? t.clientY || t.pageY || t.screenY || 0 : 0
+      this._touchTime = Date.now()
+    },
+    handleTouchMove() {
+      this._touchMoved = true
+    },
+    handleTouchEnd(e) {
+      const t = e && e.changedTouches && e.changedTouches[0]
+      const endX = t ? t.clientX || t.pageX || t.screenX || 0 : this._touchX
+      const endY = t ? t.clientY || t.pageY || t.screenY || 0 : this._touchY
+      const dx = Math.abs(endX - this._touchX)
+      const dy = Math.abs(endY - this._touchY)
+      const dt = Date.now() - (this._touchTime || Date.now())
+      const width = this.devWindowWidth || 466
+      const edge = Math.max(70, Math.floor(width * 0.22))
+      const isTap = dx < 42 && dy < 42 && dt < 700
+      let changedPage = false
+
+      this._readerTouching = false
+      if (this.trueScrollBeta) {
+        this.ensureTrueScrollAhead(false)
+        if (this._lastScrollY < 40) this.ensureTrueScrollBehind(false)
+      } else if (isTap && this._touchX <= edge) {
+        changedPage = true
+        this.prevPage()
+      } else if (isTap && this._touchX >= width - edge) {
+        changedPage = true
+        this.nextPage(false)
+      }
+
+      if (!changedPage) {
+        if (this.trueScrollBeta) {
+          this.trimTrueScrollWindow(true)
+        }
+        this.resumeAutoMode(600)
+      }
+    },
+    handleTouchCancel() {
+      this._readerTouching = false
+      if (this.trueScrollBeta) {
+        this.trimTrueScrollWindow(true)
+      }
+      this.resumeAutoMode(600)
+    },
+    showFirstReadTip() {
+      storage.get({
+        key: 'reader_tip_unified_3kb_v1',
+        success: (data) => {
+          if (!data) {
+            this.showReadTip = true
+            this.pauseAutoMode()
+            storage.set({ key: 'reader_tip_unified_3kb_v1', value: '1' })
+          }
+        },
+        fail: () => {
+          this.showReadTip = true
+          this.pauseAutoMode()
+          storage.set({ key: 'reader_tip_unified_3kb_v1', value: '1' })
+        },
+      })
+    },
+    closeReadTip() {
+      this.showReadTip = false
+      this.resumeAutoMode(700)
+    },
+    stopEvent(e) {
+      if (e && e.stopPropagation) e.stopPropagation()
+    },
+    handleLongPress(e) {
+      if (e && e.stopPropagation) e.stopPropagation()
+      const now = Date.now()
+      if (this._lastLongPressAt && now - this._lastLongPressAt < 800) return
+      this._lastLongPressAt = now
+      if (!this.isLoading && !this.showReadTip) {
+        this.pauseAutoMode()
+        this.openCatalog()
+      }
+    },
     openCatalog() {
+      this._readerTouching = false
+      this.pauseAutoMode()
+      this._openingCatalog = true
+      this.clearProgressTimer()
       router.push({
         uri: '/pages/Catalog',
         params: {
@@ -483,109 +2559,200 @@
         },
       })
     },
-    readAtPara(idx) {
-      this.curParaIdx = idx
-      this.saveProgress()
+    saveProgressThrottled(forceWhenHidden) {
+      if (!this._readerActive || !this.bookId || this._saveTimer) return
+      const delay = this.trueScrollBeta ? 3500 : 1800
+      this._saveTimer = setTimeout(() => {
+        this._saveTimer = null
+        this.saveProgress(!!forceWhenHidden)
+      }, delay)
+    },
+    clearProgressTimer() {
+      if (this._saveTimer) {
+        clearTimeout(this._saveTimer)
+        this._saveTimer = null
+      }
+    },
+    flushProgress() {
+      if (!this.bookId) return
+      this.clearProgressTimer()
+      this.saveProgress(true)
+    },
+    buildProgressMeta() {
+      const now = Date.now()
+      const pageIndex = this.trueScrollBeta
+        ? Math.floor((this.currentPageIndex * TRUE_SCROLL_CHUNK_BYTES) / PAGE_BYTES)
+        : this.currentPageIndex
+      const scrollTop = this.trueScrollBeta || this.pageMode
+        ? 0
+        : Math.max(0, Math.round(normalizeNumber(this._lastScrollY, 0)))
+      return {
+        id: this.bookId,
+        name: this.bookName,
+        chapterCount: this.totalChapters,
+        currentChapter: this.currentChapter,
+        isOffline: false,
+        progressMode: this.trueScrollBeta
+          ? 'trueScroll'
+          : this.pageMode
+            ? 'page'
+            : 'chunk',
+        lastReadAt: now,
+        updatedAt: now,
+        trueChunkIndex: this.trueScrollBeta ? this.currentPageIndex : undefined,
+        chunkPageIndex: pageIndex,
+        pageIndex: pageIndex,
+        pageStartByte: this.trueScrollBeta
+          ? this.currentPageIndex * TRUE_SCROLL_CHUNK_BYTES
+          : this.currentPageIndex * PAGE_BYTES,
+        scrollTop: scrollTop,
+        pageModeChunkIndex: this.pageMode ? this.currentPageIndex : undefined,
+        pageModeSliceIndex: this.pageMode ? this.pageModeSliceIndex : undefined,
+      }
+    },
+    saveProgress(force) {
+      if ((!this._readerActive && !force) || !this.bookId) return
+      if (this.isLoading && !this.currentPageText) return
+      const simplePath = `internal://files/book_${this.bookId}.json`
+      const meta = this.buildProgressMeta()
+      const text = JSON.stringify(meta)
+      file.writeText({ uri: simplePath, text: text })
+      file.writeText({ uri: 'internal://files/recent_reader.json', text: text })
     },
   }
 </script>
 
 <style lang="less">
-  .wrapper {
+  .reader-shell {
+    width: 100%;
+    height: 100%;
+    flex-direction: column;
+    align-items: center;
+  }
+  .reader-loading {
+    width: 100%;
+    flex: 1;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-  }
-  stack {
-    height: 100%;
-    width: 100%;
-    flex-direction: column;
-    align-items: center;
-  }
-  .loading {
-    width: 100%;
-    padding-top: 150px;
-    @media screen and (device: watch-round) {
-      padding-top: 120px;
-    }
-    text { color: #ffffff; }
-  }
-  .text-item {
-    padding: 0 10px;
-    @media screen and (device: watch-round) {
-      padding: 0 40px;
-    }
-  }
-  .loadmore-item {
-    width: 100%;
-    .wrapper();
-    .loadmore-btn {
-      padding: 5px 20px;
+    text {
       margin-top: 20px;
-      border-radius: 100px;
-      text { color: #ffffff; }
+      font-size: 26px;
     }
   }
-  .cmd-item {
+  .hud-top {
     width: 100%;
+    height: 52px;
     justify-content: center;
     align-items: center;
-    .cmd-btn {
-      .wrapper();
-      padding: 5px 15px;
-      margin: 20px 7px 0px;
-      border-radius: 100px;
-      text { color: #ffffff; }
+    opacity: 0.78;
+    @media screen and (device: watch-round) {
+      height: 68px;
+    }
+    text {
+      font-size: 20px;
+      line-height: 52px;
+      text-align: center;
+      @media screen and (device: watch-round) {
+        line-height: 68px;
+      }
     }
   }
-  .scrolling {
+  .hud-bottom {
+    width: 100%;
+    height: 56px;
+    justify-content: center;
+    align-items: center;
+    opacity: 0.78;
+    @media screen and (device: watch-round) {
+      height: 72px;
+    }
+    text {
+      font-size: 20px;
+      line-height: 56px;
+      text-align: center;
+      @media screen and (device: watch-round) {
+        line-height: 72px;
+      }
+    }
+    :active {
+      opacity: 0.45;
+    }
+  }
+  .page-swiper {
+    width: 100%;
+    flex: 1;
+  }
+  .swipe-pane {
+    width: 100%;
     height: 100%;
-    width: 100%;
-    .wrapper();
-    background-color: #000;
-    opacity: 0.9;
-    text { color: white; }
+    flex-direction: column;
   }
-  .topBar.square {
+  .reader-pane {
+    align-items: stretch;
+  }
+  .page-scroll {
+    width: 100%;
+    height: 100%;
+    flex: 1;
+  }
+  .page-body {
     width: 100%;
     flex-direction: column;
-    align-items: center;
-    .info-row {
-      width: 100%;
-      justify-content: space-between;
-      padding: 0 70px;
-      .info-time, .info-chapter {
-        font-size: 26px;
-        line-height: 26px;
-        margin-top: 5px;
-      }
-    }
-    .info-title {
-      font-size: 26px;
-      width: 420px;
-      margin-top: 5px;
-      text-align: center;
-    }
+    padding-top: 8px;
+    padding-bottom: 24px;
   }
-  .topBar.round {
+  .page-body.square {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+  .page-body.round {
+    padding-left: 76px;
+    padding-right: 76px;
+  }
+  .page-text {
     width: 100%;
+    text-overflow: clip;
+  }
+  .tip-mask {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.65);
+    justify-content: center;
+    align-items: center;
+  }
+  .tip-panel {
+    width: 360px;
     flex-direction: column;
     align-items: center;
-    .info-title {
-      width: 180px;
-      margin-top: 20px;
-      font-size: 26px;
-      text-align: center;
-    }
-    .info-row {
-      width: 100%;
-      justify-content: space-between;
-      padding: 0 85px;
-      .info-time, .info-chapter {
-        font-size: 26px;
-        line-height: 26px;
-        margin-top: 3px;
-      }
-    }
+    background-color: #242424;
+    border-radius: 28px;
+    padding: 34px 28px 28px 28px;
+  }
+  .tip-title {
+    color: #ffffff;
+    font-size: 34px;
+    font-weight: bold;
+    margin-bottom: 18px;
+  }
+  .tip-line {
+    color: #d8d8d8;
+    font-size: 28px;
+    line-height: 42px;
+    text-align: center;
+  }
+  .tip-button {
+    margin-top: 24px;
+    height: 58px;
+    min-width: 180px;
+    border-radius: 29px;
+    background-color: #3a3a3c;
+    justify-content: center;
+    align-items: center;
+  }
+  .tip-button text {
+    color: #ffffff;
+    font-size: 28px;
   }
 </style>

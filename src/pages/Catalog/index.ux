@@ -1,6 +1,7 @@
 <template>
   <div class="wrapper">
-    <list title="true" scrollbar="true" if="{{isLoading}}">
+    <div if="{{isLeaving}}" class="leave-mask"></div>
+    <list title="true" scrollbar="true" if="{{!isLeaving && isLoading}}">
       <list-item type="li" @click="goBack">
         <div class="vwTitleWrapper">
           <div class="vwTitle">
@@ -24,7 +25,7 @@
       title="true"
       scrollbar="true"
       class="range-list"
-      if="{{!isLoading && showRanges}}">
+      if="{{!isLeaving && !isLoading && showRanges}}">
       <list-item type="li">
         <div style="flex-direction: column">
           <div class="vwTitleWrapper" @click="handleBack">
@@ -54,7 +55,7 @@
       title="true"
       scrollbar="true"
       class="chapter-list"
-      if="{{!isLoading && !showRanges}}">
+      if="{{!isLeaving && !isLoading && !showRanges}}">
       <list-item type="li" @click="handleBack">
         <div class="vwTitleWrapper">
           <div class="vwTitle">
@@ -84,7 +85,6 @@
   import router from '@blueos.app.appmanager.router'
   import file from '@blueos.storage.file'
   import prompt from '@blueos.window.prompt'
-  import storage from '@blueos.storage.storage'
 
   export default {
     data: {
@@ -96,16 +96,75 @@
       pageSize: 50,
 
       isLoading: true,
+      isLeaving: false,
       showRanges: true,
       ranges: [],
       chapters: [],
       currentRangeTitle: '目录', // selectRange 时直接赋值
     },
     onInit() {
+      this._catalogActive = true
+      this._catalogLoadId = (this._catalogLoadId || 0) + 1
+      this.clearCacheCheckTimer()
       this.currentIndex = parseInt(this.currentIndex) || 0
       this.loadMeta()
     },
+    onRefresh(query) {
+      this._catalogActive = true
+      this._catalogLoadId = (this._catalogLoadId || 0) + 1
+      this.clearCacheCheckTimer()
+      this.bookId = query.bookId || this.bookId
+      this.bookName = query.bookName || this.bookName
+      this.currentIndex =
+        query.currentIndex != null ? query.currentIndex : this.currentIndex
+      this.currentIndex = parseInt(this.currentIndex) || 0
+      this.isLoading = true
+      this.isLeaving = false
+      this.showRanges = true
+      this.ranges = []
+      this.chapters = []
+      this.loadMeta()
+    },
+    onShow() {
+      this._catalogActive = true
+      if (
+        this.bookId &&
+        !this.isLoading &&
+        this.ranges.length === 0 &&
+        this.chapters.length === 0
+      ) {
+        this.isLoading = true
+        this.showRanges = true
+        this.loadMeta()
+      }
+    },
+    onHide() {
+      this.stopCatalogWork()
+    },
+    onDestroy() {
+      this.stopCatalogWork()
+    },
+    clearCacheCheckTimer() {
+      if (this._cacheCheckTimer) {
+        clearTimeout(this._cacheCheckTimer)
+        this._cacheCheckTimer = null
+      }
+    },
+    stopCatalogWork() {
+      this._catalogActive = false
+      this._catalogLoadId = (this._catalogLoadId || 0) + 1
+      this.clearCacheCheckTimer()
+    },
+    prepareLeave() {
+      this.stopCatalogWork()
+      this.isLeaving = true
+      this.isLoading = false
+      this.showRanges = false
+      this.ranges = []
+      this.chapters = []
+    },
     async loadMeta() {
+      const loadId = this._catalogLoadId || 0
       const metaUri = `internal://files/book_${this.bookId}.json`
       try {
         const metaRes = await this.readText(metaUri)
@@ -116,6 +175,8 @@
       } catch (e) {
         console.log('Read meta failed')
       }
+
+      if (!this._catalogActive || loadId !== this._catalogLoadId) return
 
       if (this.totalCount === 0) {
         this.isLoading = false
@@ -148,6 +209,7 @@
       this.ranges = list
     },
     async loadPageTitles(start, count) {
+      const loadId = this._catalogLoadId || 0
       const pageNum = Math.floor(start / this.pageSize)
 
       const list = []
@@ -158,12 +220,14 @@
           cached: false,
         })
       }
+      if (!this._catalogActive || loadId !== this._catalogLoadId) return
       this.chapters = list
       this.isLoading = false
 
       try {
         const uri = `internal://files/catalog_titles_${this.bookId}_${pageNum}.json`
         const text = await this.readText(uri)
+        if (!this._catalogActive || loadId !== this._catalogLoadId) return
         if (text) {
           const titles = JSON.parse(text)
           if (Array.isArray(titles)) {
@@ -179,12 +243,13 @@
         console.log('Read title page failed')
       }
 
-      this.checkCachedBatched(list)
+      this.clearCacheCheckTimer()
     },
-    async checkCachedBatched(currentList) {
+    async checkCachedBatched(currentList, loadId) {
       const dirPath = `internal://files/book_data_${this.bookId}`
-      const batchSize = 3
+      const batchSize = 4
       for (let i = 0; i < currentList.length; i += batchSize) {
+        if (!this._catalogActive || loadId !== this._catalogLoadId) return
         if (this.chapters.length > 0 && currentList.length > 0 &&
             this.chapters[0].index !== currentList[0].index) return
         const batch = currentList.slice(i, i + batchSize)
@@ -193,6 +258,9 @@
             this.checkFileExists(`${dirPath}/${item.index}.txt`)
           )
         )
+        if (!this._catalogActive || loadId !== this._catalogLoadId) return
+        if (this.chapters.length > 0 && currentList.length > 0 &&
+            this.chapters[0].index !== currentList[0].index) return
         let changed = false
         for (let j = 0; j < batch.length; j++) {
           if (results[j]) {
@@ -203,6 +271,7 @@
         if (changed) {
           this.chapters = currentList.slice()
         }
+        await new Promise((r) => setTimeout(r, 35))
       }
     },
     checkFileExists(uri) {
@@ -211,6 +280,8 @@
       )
     },
     selectRange(index) {
+      this._catalogLoadId = (this._catalogLoadId || 0) + 1
+      this.clearCacheCheckTimer()
       if (index < 0) index = 0
       if (index >= this.ranges.length) index = this.ranges.length - 1
       const range = this.ranges[index]
@@ -220,11 +291,19 @@
     },
     handleBack() {
       if (!this.showRanges && this.totalCount > this.pageSize) {
+        this._catalogLoadId = (this._catalogLoadId || 0) + 1
+        this.clearCacheCheckTimer()
         this.showRanges = true
         this.chapters = []
       } else {
-        router.back()
+        this.prepareLeave()
+        setTimeout(() => {
+          router.back()
+        }, 20)
       }
+    },
+    goBack() {
+      this.handleBack()
     },
     readText(uri) {
       return new Promise((resolve) => {
@@ -236,32 +315,27 @@
       })
     },
     selectChapter(index) {
+      this.prepareLeave()
       this.getReaderUri((uri) => {
-        router.push({
-          uri: uri,
-          params: {
-            bookId: this.bookId,
-            bookName: this.bookName,
-            chapterIndex: index,
-            chapterCount: this.totalCount,
-            entryType: 'catalog',
-          },
-        })
+        setTimeout(() => {
+          router.replace({
+            uri: uri,
+            params: {
+              bookId: this.bookId,
+              bookName: this.bookName,
+              chapterIndex: index,
+              chapterCount: this.totalCount,
+              entryType: 'catalog',
+            },
+          })
+        }, 20)
       })
     },
     getReaderUri(callback) {
-      storage.get({
-        key: 'reader_settings',
-        success: (data) => {
-          try {
-            const s = JSON.parse(data)
-            callback(s.readMode === 'scroll' ? '/pages/ScrollReader' : '/pages/Reader')
-          } catch (e) { callback('/pages/Reader') }
-        },
-        fail: () => { callback('/pages/Reader') },
-      })
+      callback('/pages/ScrollReader')
     },
     input() {
+      this.stopCatalogWork()
       router.push({
         uri: 'pages/inputNum',
         params: {
@@ -281,6 +355,11 @@
     flex-direction: column;
     justify-content: center;
     align-items: center;
+  }
+  .leave-mask {
+    width: 100%;
+    height: 100%;
+    background-color: #000000;
   }
   .vwTitleWrapper {
     height: 80px;

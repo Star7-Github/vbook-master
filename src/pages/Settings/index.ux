@@ -1,5 +1,6 @@
 <template>
-  <list title="true" scrollbar="true">
+  <stack>
+  <list class="settings-list" title="true" scrollbar="true">
     <list-item type="li" @click="back">
       <div class="vwTitleWrapper">
         <div class="vwTitle">
@@ -8,6 +9,7 @@
         </div>
       </div>
     </list-item>
+
     <list-item type="li">
       <div class="previewWrapper">
         <div
@@ -21,19 +23,81 @@
         </div>
       </div>
     </list-item>
+
     <list-item type="li" class="itemWrapper">
       <div class="setting-item">
-        <text class="label" style="lines: 1; min-width: 100px;">阅读模式</text>
-        <div class="control">
-          <div class="mode-btn" style="background-color: {{readMode === 'page' ? '#3399ff' : '#333'}};" onclick="selectReadMode('page')">
-            <text>翻页</text>
-          </div>
-          <div class="mode-btn" style="background-color: {{readMode === 'scroll' ? '#3399ff' : '#333'}};" onclick="selectReadMode('scroll')">
-            <text>滚动</text>
-          </div>
+        <div class="label-des">
+          <text class="label">自动模式</text>
+          <text class="des">{{ autoMode ? '开启' : '关闭' }}</text>
         </div>
+        <switch checked="{{ autoMode }}" @change="changeAutoMode"></switch>
       </div>
     </list-item>
+
+    <list-item type="li" class="itemWrapper">
+      <div class="setting-item">
+        <div class="label-des">
+          <text class="label">翻页模式</text>
+          <text class="des">{{ pageMode ? '一屏文字，左右翻页' : '滚动+左右翻页' }}</text>
+        </div>
+        <switch checked="{{ pageMode }}" @change="changePageMode"></switch>
+      </div>
+    </list-item>
+
+    <list-item type="li" class="itemWrapper">
+      <div class="setting-item">
+        <div class="label-des">
+          <text class="label">真滚动 beta</text>
+          <text class="des">{{ trueScrollBeta ? '实验开启' : '关闭' }}</text>
+        </div>
+        <switch checked="{{ trueScrollBeta }}" @change="changeTrueScrollBeta"></switch>
+      </div>
+    </list-item>
+
+    <list-item type="li" class="itemWrapper">
+      <div class="setting-item">
+        <div class="label-des">
+          <text class="label">屏幕常亮</text>
+          <text class="des">{{ keepScreenOn ? '开启' : '关闭' }}</text>
+        </div>
+        <switch checked="{{ keepScreenOn }}" @change="changeKeepScreenOn"></switch>
+      </div>
+    </list-item>
+
+    <list-item type="li" class="itemWrapper">
+      <div class="setting-item-column">
+        <div class="speed-head">
+          <text class="label">滚动速度</text>
+          <text class="value wide">{{ autoScrollSpeed }}px/s</text>
+        </div>
+        <slider
+          class="speed-slider"
+          min="2"
+          max="60"
+          value="{{ autoScrollSpeed }}"
+          selected-color="#3399ff"
+          block-color="#ffffff"
+          @change="changeAutoScrollSpeed"></slider>
+      </div>
+    </list-item>
+
+    <list-item type="li" class="itemWrapper">
+      <div class="setting-item-column">
+        <div class="speed-head">
+          <text class="label">触底翻页</text>
+          <text class="value wide">{{ getDelayText() }}</text>
+        </div>
+        <slider
+          class="speed-slider"
+          min="500"
+          max="15000"
+          value="{{ autoPageDelayMs }}"
+          selected-color="#3399ff"
+          block-color="#ffffff"
+          @change="changeAutoPageDelay"></slider>
+      </div>
+    </list-item>
+
     <list-item type="li" class="itemWrapper">
       <div class="setting-item">
         <text class="label">字体大小</text>
@@ -56,6 +120,7 @@
         </div>
       </div>
     </list-item>
+
     <list-item type="li" class="itemWrapper">
       <div class="setting-item">
         <text class="label">行距</text>
@@ -78,6 +143,7 @@
         </div>
       </div>
     </list-item>
+
     <list-item type="li" class="itemWrapper">
       <div class="setting-item">
         <div class="color-options">
@@ -85,37 +151,24 @@
             class="color-circle"
             style="background-color: #000000; border: {{theme === 'dark' ? '2px solid #3399ff' : '1px solid #666'}};"
             onclick="selectTheme('dark')">
-            <text class="icon" if="{{theme === 'dark'}}">√</text>
+            <text class="icon" if="{{theme === 'dark'}}">✓</text>
           </div>
           <div
             class="color-circle"
             style="background-color: #ffffff; border: {{theme === 'light' ? '2px solid #3399ff' : '1px solid #ccc'}};"
             onclick="selectTheme('light')">
-            <text class="icon" style="color: #000" if="{{theme === 'light'}}">
-              √
-            </text>
+            <text class="icon dark-icon" if="{{theme === 'light'}}">✓</text>
           </div>
           <div
             class="color-circle"
             style="background-color: #cceebb; border: {{theme === 'green' ? '2px solid #3399ff' : '1px solid #ccc'}};"
             onclick="selectTheme('green')">
-            <text class="icon" style="color: #000" if="{{theme === 'green'}}">
-              √
-            </text>
+            <text class="icon dark-icon" if="{{theme === 'green'}}">✓</text>
           </div>
         </div>
       </div>
     </list-item>
-    <!-- <list-item type="li" class="itemWrapper" @change="timeRefresh">
-      <div class="setting-item">
-        <div class="label-des">
-          <text class="label">时钟每秒刷新</text>
-          <div></div>
-          <text class="des">{{ timeRefreshDes }}</text>
-        </div>
-        <switch checked="{{ fastRefresh }}"></switch>
-      </div>
-    </list-item> -->
+
     <list-item type="li">
       <text class="version">{{ version }}</text>
     </list-item>
@@ -123,6 +176,22 @@
       <div style="height: 50px"></div>
     </list-item>
   </list>
+  <div if="{{showTrueScrollConfirm}}" class="confirm-mask" @click="cancelTrueScrollBeta">
+    <div class="confirm-panel" @click="stopEvent">
+      <text class="confirm-title">真滚动 beta</text>
+      <text class="confirm-text">该功能为测试功能，会连续加载并删除已读缓存，有一定概率死机。</text>
+      <text class="confirm-text">确定要开启吗？</text>
+      <div class="confirm-actions">
+        <div class="confirm-btn secondary" @click="cancelTrueScrollBeta">
+          <text>取消</text>
+        </div>
+        <div class="confirm-btn primary" @click="confirmTrueScrollBeta">
+          <text>开启</text>
+        </div>
+      </div>
+    </div>
+  </div>
+  </stack>
 </template>
 
 <script>
@@ -134,14 +203,17 @@
     data: {
       fontSize: 32,
       lineHeight: 48,
-      theme: 'dark', // dark, light, green
-      readMode: 'page', // page, scroll
-      // fastRefresh: true,
-      // timeRefreshDes: '阅读页时钟每秒刷新',
+      theme: 'dark',
+      autoMode: false,
+      pageMode: false,
+      trueScrollBeta: false,
+      showTrueScrollConfirm: false,
+      keepScreenOn: false,
+      autoScrollSpeed: 8,
+      autoPageDelayMs: 3000,
       version: undefined,
     },
     onInit() {
-      console.log('设置页 初始化')
       this.loadSettings()
       this.version = `${app.getInfo().name} v${app.getInfo().versionName}(${app.getInfo().versionCode})`
     },
@@ -154,6 +226,23 @@
       if (this.theme === 'light' || this.theme === 'green') return '#000000'
       return '#ffffff'
     },
+    getDelayText() {
+      const seconds = Math.round((this.autoPageDelayMs / 1000) * 10) / 10
+      return `${seconds}s`
+    },
+    normalizeMs(value, fallback) {
+      let next = Number(value) || fallback
+      next = Math.round(next / 100) * 100
+      if (next < 500) next = 500
+      if (next > 15000) next = 15000
+      return next
+    },
+    normalizeSpeed(value, fallback) {
+      let next = Math.round(Number(value) || fallback)
+      if (next < 2) next = 2
+      if (next > 60) next = 60
+      return next
+    },
     loadSettings() {
       storage.get({
         key: 'reader_settings',
@@ -164,7 +253,25 @@
               this.fontSize = settings.fontSize || 32
               this.lineHeight = settings.lineHeight || 48
               this.theme = settings.theme || 'dark'
-              this.readMode = settings.readMode || 'page'
+              this.autoMode = !!(
+                settings.autoMode ||
+                settings.autoScroll ||
+                settings.autoPage
+              )
+              this.trueScrollBeta = !!settings.trueScrollBeta
+              this.pageMode = !!(
+                !this.trueScrollBeta &&
+                (settings.pageMode || settings.readMode === 'page')
+              )
+              this.keepScreenOn = !!settings.keepScreenOn
+              this.autoScrollSpeed = this.normalizeSpeed(
+                settings.autoScrollSpeed,
+                8
+              )
+              this.autoPageDelayMs = this.normalizeMs(
+                settings.autoPageDelayMs || settings.autoPageMs,
+                3000
+              )
             } catch (e) {
               console.error('Settings parse error', e)
             }
@@ -177,15 +284,70 @@
         fontSize: this.fontSize,
         lineHeight: this.lineHeight,
         theme: this.theme,
-        readMode: this.readMode,
+        readMode: this.pageMode ? 'page' : 'scroll',
+        pageMode: this.pageMode,
+        autoMode: this.autoMode,
+        trueScrollBeta: this.trueScrollBeta,
+        keepScreenOn: this.keepScreenOn,
+        autoScroll: this.autoMode,
+        autoPage: this.autoMode,
+        autoScrollSpeed: this.autoScrollSpeed,
+        autoPageDelayMs: this.autoPageDelayMs,
+        autoPageMs: this.autoPageDelayMs,
       }
       storage.set({
         key: 'reader_settings',
         value: JSON.stringify(settings),
-        success: () => {
-          // success
-        },
       })
+    },
+    changeAutoMode(evt) {
+      this.autoMode = !!(evt && evt.checked)
+      this.saveSettings()
+    },
+    changePageMode(evt) {
+      this.pageMode = !!(evt && evt.checked)
+      if (this.pageMode) {
+        this.trueScrollBeta = false
+        this.showTrueScrollConfirm = false
+      }
+      this.saveSettings()
+    },
+    changeTrueScrollBeta(evt) {
+      const checked = !!(evt && evt.checked)
+      if (checked) {
+        this.trueScrollBeta = false
+        this.showTrueScrollConfirm = true
+        return
+      }
+      this.trueScrollBeta = false
+      this.showTrueScrollConfirm = false
+      this.saveSettings()
+    },
+    confirmTrueScrollBeta() {
+      this.trueScrollBeta = true
+      this.pageMode = false
+      this.showTrueScrollConfirm = false
+      this.saveSettings()
+    },
+    cancelTrueScrollBeta() {
+      this.trueScrollBeta = false
+      this.showTrueScrollConfirm = false
+      this.saveSettings()
+    },
+    stopEvent(e) {
+      if (e && e.stopPropagation) e.stopPropagation()
+    },
+    changeKeepScreenOn(evt) {
+      this.keepScreenOn = !!(evt && evt.checked)
+      this.saveSettings()
+    },
+    changeAutoScrollSpeed(evt) {
+      this.autoScrollSpeed = this.normalizeSpeed(evt && evt.progress, 8)
+      this.saveSettings()
+    },
+    changeAutoPageDelay(evt) {
+      this.autoPageDelayMs = this.normalizeMs(evt && evt.progress, 3000)
+      this.saveSettings()
     },
     changeFontSize(delta) {
       let newVal = this.fontSize + delta
@@ -205,10 +367,6 @@
       this.theme = theme
       this.saveSettings()
     },
-    selectReadMode(mode) {
-      this.readMode = mode
-      this.saveSettings()
-    },
     back() {
       router.back()
     },
@@ -216,6 +374,14 @@
 </script>
 
 <style lang="less">
+  stack {
+    width: 100%;
+    height: 100%;
+  }
+  .settings-list {
+    width: 100%;
+    height: 100%;
+  }
   .wrapper {
     flex-direction: column;
     justify-content: center;
@@ -274,7 +440,6 @@
       }
     }
   }
-
   .label {
     color: white;
   }
@@ -292,6 +457,29 @@
     width: 70px;
     text-align: center;
   }
+  .value.wide {
+    width: 130px;
+    font-size: 26px;
+    text-align: right;
+  }
+  .setting-item-column {
+    width: 100%;
+    flex-direction: column;
+    margin-bottom: 15px;
+    background-color: rgba(255, 255, 255, 0.1);
+    padding: 12px 30px 18px 30px;
+    border-radius: 30px;
+  }
+  .speed-head {
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .speed-slider {
+    width: 100%;
+    height: 54px;
+  }
   .color-options {
     flex-direction: row;
     justify-content: center;
@@ -305,21 +493,13 @@
     justify-content: center;
     align-items: center;
   }
-  .mode-btn {
-    background-color: #333;
-    padding: 6px 14px;
-    border-radius: 30px;
-    margin: 0 4px;
-    border: 2px solid transparent;
-    text { color: #fff; font-size: 26px; lines: 1; }
-  }
-  .mode-btn.active {
-    border: 2px solid #3399ff;
-  }
   .icon {
     font-size: 30px;
     color: #fff;
     font-weight: bold;
+  }
+  .dark-icon {
+    color: #000;
   }
   .version {
     width: 100%;
@@ -327,8 +507,58 @@
     color: #808080;
     font-size: 24px;
   }
+  .confirm-mask {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.68);
+    justify-content: center;
+    align-items: center;
+  }
+  .confirm-panel {
+    width: 360px;
+    flex-direction: column;
+    align-items: center;
+    background-color: #242424;
+    border-radius: 28px;
+    padding: 28px 24px 24px 24px;
+  }
+  .confirm-title {
+    color: #ffffff;
+    font-size: 32px;
+    font-weight: bold;
+    margin-bottom: 14px;
+  }
+  .confirm-text {
+    width: 100%;
+    color: #d8d8d8;
+    font-size: 25px;
+    line-height: 36px;
+    text-align: center;
+  }
+  .confirm-actions {
+    width: 100%;
+    justify-content: space-between;
+    margin-top: 22px;
+  }
+  .confirm-btn {
+    width: 145px;
+    height: 54px;
+    border-radius: 27px;
+    justify-content: center;
+    align-items: center;
+    text {
+      color: #ffffff;
+      font-size: 26px;
+    }
+  }
+  .confirm-btn.secondary {
+    background-color: #3a3a3c;
+  }
+  .confirm-btn.primary {
+    background-color: #256dff;
+  }
 
-  /* 适配圆形手表 */
   @media screen and (device: watch-round) {
     .previewWrapper {
       padding: 0 40px;
@@ -341,6 +571,15 @@
       .setting-item {
         margin-bottom: 10px;
       }
+      .setting-item-column {
+        margin-bottom: 10px;
+      }
+    }
+    .confirm-panel {
+      width: 330px;
+    }
+    .confirm-btn {
+      width: 132px;
     }
   }
 </style>

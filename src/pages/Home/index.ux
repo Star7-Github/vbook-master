@@ -1,29 +1,35 @@
 <template>
   <stack>
     <div class="page">
-      <div class="shelf-trans">
-        <div class="itemWrapper" @click="navigateTo(itemShelf.path)">
-          <div class="shelf">
+      <div class="home-grid">
+        <div class="grid-row">
+          <div class="menu-tile" @click="continueReading">
+            <div class="img">
+              <img src="{{itemContinue.icon}}" />
+            </div>
+            <text class="menu-label">{{ itemContinue.name }}</text>
+          </div>
+          <div class="menu-tile" @click="navigateTo(itemShelf.path)">
             <div class="img">
               <img src="{{itemShelf.icon}}" />
             </div>
-            <text>{{ itemShelf.name }}</text>
+            <text class="menu-label">{{ itemShelf.name }}</text>
           </div>
         </div>
-        <div class="itemWrapper" @click="navigateTo(itemTrans.path)">
-          <div class="trans">
-            <div class="img">
+        <div class="bottom-panel">
+          <div class="bottom-action trans-action" @click="navigateTo(itemTrans.path)">
+            <div class="bottom-img">
               <img src="{{itemTrans.icon}}" />
             </div>
-            <text>{{ itemTrans.name }}</text>
+            <text class="bottom-label">{{ itemTrans.name }}</text>
+          </div>
+          <div class="bottom-action setting-action" @click="navigateTo(itemSetting.path)">
+            <div class="bottom-img">
+              <img src="{{itemSetting.icon}}" />
+            </div>
+            <text class="bottom-label">{{ itemSetting.name }}</text>
           </div>
         </div>
-      </div>
-      <div class="setting" @click="navigateTo(itemSetting.path)">
-        <div class="img">
-          <img src="{{itemSetting.icon}}" />
-        </div>
-        <text>{{ itemSetting.name }}</text>
       </div>
     </div>
     <div
@@ -74,41 +80,90 @@
 
 <script>
   import router from '@blueos.app.appmanager.router'
+  import file from '@blueos.storage.file'
+  import prompt from '@blueos.window.prompt'
 
   export default {
     data: {
+      itemContinue: {
+        name: '继续阅读',
+        path: '/pages/ScrollReader',
+        color: '#3399ff',
+        icon: '/assets/images/continue.png',
+      },
       itemShelf: {
         name: '我的书架',
+        desc: '管理已导入的小说',
         path: '/pages/Bookshelf',
         color: '#3399ff',
         icon: '/assets/images/mybook.png',
       },
       itemTrans: {
-        name: '传书到表',
+        name: '传书',
+        desc: '导入小说到手表',
         path: '/pages/Transfer',
         color: '#3399ff',
         icon: '/assets/images/network.png',
       },
       itemSetting: {
         name: '设置',
+        desc: '阅读与系统设置',
         path: '/pages/Settings',
         color: '#3399ff',
         icon: '/assets/images/more.png',
       },
+      currentTime: '00:00',
       downloadTask: null,
+      recentBook: null,
     },
     onInit() {
       console.log('首页菜单 初始化')
       this.pollTimer = null
+      this.clockTimer = null
+      this._homeActive = true
+      this._recentLoadId = 0
+      this._recentScanTimer = null
+      this.updateTime()
     },
     onShow() {
+      this._homeActive = true
+      this.updateTime()
+      this.startClock()
       this.startPolling()
+      this.loadRecentBook()
     },
     onHide() {
+      this._homeActive = false
+      this._recentLoadId = (this._recentLoadId || 0) + 1
+      this.clearRecentScanTimer()
+      this.stopClock()
       if (this.pollTimer) clearInterval(this.pollTimer)
     },
     onDestroy() {
+      this._homeActive = false
+      this._recentLoadId = (this._recentLoadId || 0) + 1
+      this.clearRecentScanTimer()
+      this.stopClock()
       if (this.pollTimer) clearInterval(this.pollTimer)
+    },
+    updateTime() {
+      const now = new Date()
+      const h = now.getHours()
+      const m = now.getMinutes()
+      this.currentTime =
+        (h < 10 ? '0' + h : '' + h) + ':' + (m < 10 ? '0' + m : '' + m)
+    },
+    startClock() {
+      if (this.clockTimer) clearInterval(this.clockTimer)
+      this.clockTimer = setInterval(() => {
+        this.updateTime()
+      }, 30000)
+    },
+    stopClock() {
+      if (this.clockTimer) {
+        clearInterval(this.clockTimer)
+        this.clockTimer = null
+      }
     },
     startPolling() {
       if (!this.$app || !this.$app.$def || !this.$app.$def.getRunningTask)
@@ -135,9 +190,161 @@
     handleTaskClick() {
       router.push({ uri: 'pages/Transfer' })
     },
+    normalizeBookMeta(meta) {
+      if (!meta) return null
+      const id = meta.id || this.getBookIdFromUri(meta._uri || '')
+      if (!id) return null
+      const cur = Number(meta.currentChapter) || 0
+      const total = Number(meta.chapterCount) || 0
+      const lastReadAt =
+        Number(meta.lastReadAt || meta.updatedAt || meta.importAt || meta.createdAt) ||
+        Date.parse(meta.lastReadAt || meta.updatedAt || meta.importAt || meta.createdAt) ||
+        0
+      let progress = 0
+      if (total > 0) {
+        progress = Math.floor(((cur + 1) * 100) / total)
+        if (progress > 100) progress = 100
+      }
+      return {
+        id: id,
+        name: meta.name || meta.bookName || '未命名',
+        currentChapter: cur,
+        chapterCount: total,
+        lastReadAt: lastReadAt,
+        progress: progress,
+      }
+    },
+    getBookIdFromUri(uri) {
+      const match = String(uri || '').match(/book_([^\/]+)\.json$/)
+      return match ? match[1] : ''
+    },
+    isBookMetaFile(uri) {
+      return /(^|\/)book_[^\/]+\.json$/.test(String(uri || ''))
+    },
+    getBookSortTime(book) {
+      if (!book) return 0
+      const fields = [book.lastReadAt, book.updatedAt, book.importAt, book.createdAt]
+      for (let i = 0; i < fields.length; i++) {
+        const time = Number(fields[i]) || Date.parse(fields[i]) || 0
+        if (time > 0) return time
+      }
+      return 0
+    },
+    clearRecentScanTimer() {
+      if (this._recentScanTimer) {
+        clearTimeout(this._recentScanTimer)
+        this._recentScanTimer = null
+      }
+    },
+    scheduleRecentFallback(loadId) {
+      if (!this._homeActive || loadId !== this._recentLoadId) return
+      this.clearRecentScanTimer()
+      this._recentScanTimer = setTimeout(() => {
+        this._recentScanTimer = null
+        if (!this._homeActive || loadId !== this._recentLoadId) return
+        this.scanRecentBook(loadId)
+      }, 120)
+    },
+    loadRecentBook() {
+      const loadId = (this._recentLoadId || 0) + 1
+      this._recentLoadId = loadId
+      this.clearRecentScanTimer()
+      file.readText({
+        uri: 'internal://files/recent_reader.json',
+        success: (res) => {
+          if (!this._homeActive || loadId !== this._recentLoadId) return
+          try {
+            const meta = this.normalizeBookMeta(JSON.parse(res.text))
+            if (meta) {
+              file.access({
+                uri: `internal://files/book_${meta.id}.json`,
+                success: () => {
+                  if (!this._homeActive || loadId !== this._recentLoadId) return
+                  this.recentBook = meta
+                },
+                fail: () => this.scheduleRecentFallback(loadId),
+              })
+              return
+            }
+          } catch (e) {}
+          this.scheduleRecentFallback(loadId)
+        },
+        fail: () => this.scheduleRecentFallback(loadId),
+      })
+    },
+    scanRecentBook(loadId) {
+      file.list({
+        uri: 'internal://files/',
+        success: (data) => {
+          if (!this._homeActive || loadId !== this._recentLoadId) return
+          const files = (data.fileList || []).filter((f) =>
+            f.uri && this.isBookMetaFile(f.uri)
+          )
+          if (files.length === 0) {
+            this.recentBook = null
+            return
+          }
+          let index = 0
+          let best = null
+          const readNext = () => {
+            if (!this._homeActive || loadId !== this._recentLoadId) return
+            if (index >= files.length) {
+              this.recentBook = best
+              return
+            }
+            const item = files[index++]
+            const done = (raw) => {
+              if (!this._homeActive || loadId !== this._recentLoadId) return
+              if (raw) {
+                raw._uri = item.uri
+                const meta = this.normalizeBookMeta(raw)
+                if (
+                  meta &&
+                  (!best || this.getBookSortTime(meta) > this.getBookSortTime(best))
+                ) {
+                  best = meta
+                }
+              }
+              this._recentScanTimer = setTimeout(readNext, index % 4 === 0 ? 25 : 0)
+            }
+            file.readText({
+              uri: item.uri,
+              success: (res) => {
+                try {
+                  done(JSON.parse(res.text))
+                } catch (e) {
+                  done(null)
+                }
+              },
+              fail: () => done(null),
+            })
+          }
+          readNext()
+        },
+        fail: () => {
+          if (!this._homeActive || loadId !== this._recentLoadId) return
+          this.recentBook = null
+        },
+      })
+    },
+    continueReading() {
+      if (!this.recentBook || !this.recentBook.id) {
+        prompt.showToast({ message: '暂无阅读记录' })
+        return
+      }
+      router.push({
+        uri: '/pages/ScrollReader',
+        params: {
+          bookId: this.recentBook.id,
+          bookName: this.recentBook.name,
+          chapterIndex: this.recentBook.currentChapter,
+          chapterCount: this.recentBook.chapterCount,
+          entryType: 'continue',
+        },
+      })
+    },
     navigateTo(path) {
       if (path === '/pages/Reader') {
-        // 继续阅读需要知道上次读哪本书，这里暂跳到书架，实际应读 Storage
         router.push({ uri: '/pages/Bookshelf' })
       } else {
         router.push({ uri: path })
@@ -164,60 +371,207 @@
     align-items: center;
   }
   .page {
-    .wrapper();
-    padding: 10px;
-    @media screen and (device: watch-round) {
-      padding: 50px;
-    }
-  }
-  .img {
-    .wrapper();
-    border-radius: 100px;
-    margin: 5px 0 10px 0px;
-    height: 100px;
-    width: 100px;
-    @media screen and (device: watch-round) {
-      height: 80px;
-      width: 80px;
-    }
-  }
-  .shelf-trans {
-    .itemWrapper {
-      padding: 5px;
-      .shelf,
-      .trans {
-        .wrapper();
-        background-color: #262626;
-        padding: 20px 30px;
-        border-radius: 30px;
-        width: 100%;
-        height: 40%;
-        @media screen and (device: watch-round) {
-          height: auto;
-        }
-      }
-      :active {
-        opacity: 0.5;
-      }
-    }
-  }
-  .setting {
-    background-color: #262626;
     width: 100%;
-    margin: 5px;
+    height: 100%;
+    flex-direction: column;
+    background-color: #000000;
     justify-content: center;
-    align-items: center;
-    padding: 15px;
-    border-radius: 30px;
-    height: 25%;
+    padding: 28px 14px 28px 14px;
     @media screen and (device: watch-round) {
-      height: auto;
+      padding: 58px 50px 46px 50px;
     }
-    .img {
-      margin: 5px 20px 5px 0px;
+  }
+  .home-grid {
+    width: 100%;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .grid-row {
+    width: 100%;
+    height: 240px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    @media screen and (device: watch-round) {
+      height: 210px;
+    }
+  }
+  .bottom-panel {
+    width: 100%;
+    height: 158px;
+    margin-top: 8px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    @media screen and (device: watch-round) {
+      height: 138px;
+      margin-top: 8px;
+    }
+  }
+  .bottom-action {
+    height: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    background-color: #262626;
+    border-radius: 26px;
+    @media screen and (device: watch-round) {
+      border-radius: 30px;
     }
     :active {
       opacity: 0.5;
+    }
+  }
+  .trans-action {
+    width: 49%;
+  }
+  .setting-action {
+    width: 49%;
+  }
+  .bottom-img {
+    width: 76px;
+    height: 76px;
+    margin-right: 10px;
+    @media screen and (device: watch-round) {
+      width: 66px;
+      height: 66px;
+      margin-right: 8px;
+    }
+    img {
+      width: 100%;
+      height: 100%;
+    }
+  }
+  .bottom-label {
+    color: #ffffff;
+    font-size: 30px;
+    line-height: 38px;
+    lines: 1;
+    @media screen and (device: watch-round) {
+      font-size: 26px;
+      line-height: 34px;
+    }
+  }
+  .menu-tile {
+    width: 49%;
+    height: 240px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background-color: #262626;
+    border-radius: 26px;
+    @media screen and (device: watch-round) {
+      height: 210px;
+      border-radius: 30px;
+    }
+    :active {
+      opacity: 0.5;
+    }
+  }
+  .home-header {
+    width: 100%;
+    height: 70px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    @media screen and (device: watch-round) {
+      height: 62px;
+    }
+  }
+  .home-title {
+    color: #ffffff;
+    font-size: 42px;
+    line-height: 54px;
+    font-weight: bold;
+    @media screen and (device: watch-round) {
+      font-size: 36px;
+      line-height: 46px;
+    }
+  }
+  .home-time {
+    color: #8a8a8a;
+    font-size: 34px;
+    line-height: 44px;
+    @media screen and (device: watch-round) {
+      font-size: 28px;
+      line-height: 38px;
+    }
+  }
+  .menu-list {
+    width: 100%;
+    flex: 1;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .menu-card {
+    width: 100%;
+    height: 95px;
+    flex-direction: row;
+    align-items: center;
+    background-color: #262626;
+    border-radius: 24px;
+    padding: 10px 18px 10px 16px;
+    @media screen and (device: watch-round) {
+      height: 76px;
+      border-radius: 22px;
+      padding: 8px 16px 8px 14px;
+    }
+    :active {
+      opacity: 0.5;
+    }
+  }
+  .img {
+    width: 102px;
+    height: 102px;
+    margin-bottom: 14px;
+    @media screen and (device: watch-round) {
+      width: 88px;
+      height: 88px;
+      margin-bottom: 12px;
+    }
+    img {
+      width: 100%;
+      height: 100%;
+    }
+  }
+  .menu-info {
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .menu-label {
+    color: #ffffff;
+    font-size: 40px;
+    line-height: 50px;
+    text-align: center;
+    lines: 1;
+    @media screen and (device: watch-round) {
+      font-size: 34px;
+      line-height: 44px;
+    }
+  }
+  .menu-sub {
+    width: 235px;
+    color: #8a8a8a;
+    font-size: 22px;
+    line-height: 28px;
+    lines: 1;
+    @media screen and (device: watch-round) {
+      width: 170px;
+      font-size: 18px;
+      line-height: 24px;
+    }
+  }
+  .menu-arrow {
+    color: #b6b6b6;
+    font-size: 54px;
+    line-height: 58px;
+    margin-left: 8px;
+    @media screen and (device: watch-round) {
+      font-size: 44px;
+      line-height: 48px;
+      margin-left: 4px;
     }
   }
   .global-progress {
