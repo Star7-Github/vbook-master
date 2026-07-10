@@ -348,7 +348,7 @@
     justify-content: center;
     padding: 28px 14px 28px 14px;
     @media screen and (device: watch-round) {
-      padding: 58px 50px 46px 50px;
+      padding: 68px 66px 58px 66px;
     }
   }
   .home-grid {
@@ -363,7 +363,7 @@
     align-items: center;
     justify-content: space-between;
     @media screen and (device: watch-round) {
-      height: 210px;
+      height: 192px;
     }
   }
   .bottom-panel {
@@ -374,7 +374,7 @@
     align-items: center;
     justify-content: space-between;
     @media screen and (device: watch-round) {
-      height: 138px;
+      height: 124px;
       margin-top: 8px;
     }
   }
@@ -431,7 +431,7 @@
     background-color: #262626;
     border-radius: 26px;
     @media screen and (device: watch-round) {
-      height: 210px;
+      height: 192px;
       border-radius: 30px;
     }
     :active {

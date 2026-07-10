@@ -3,12 +3,13 @@
   import sysFetch from '@system.fetch'
   import request from '@blueos.network.request'
   import file from '@blueos.storage.file'
+  import storage from '@blueos.storage.storage'
   import prompt from '@blueos.window.prompt'
   import brightness from '@blueos.hardware.display.brightness'
 
   const downloadTasks = {}
   const SERVER = 'http://127.0.0.1:23101'
-  const BATCH_SIZE = 5
+  const BATCH_SIZE = 2
 
   // ====== 工具函数 ======
 
@@ -90,47 +91,7 @@
     }
   }
 
-  /**
-   * 使用系统级底层下载完整目录信息直接写入磁盘 (规避JS大字符串内存溢出)
-   */
-  function downloadCatalogBySystem(bookId) {
-    return new Promise((resolve) => {
-      if (!request || typeof request.download !== 'function') {
-        resolve(false)
-        return
-      }
-
-      const tempUri = `internal://files/catalog_${bookId}.json`
-      const url = `${SERVER}/api/novel/catalog?id=${bookId}`
-
-      // 先删掉老的文件（如果有），确保是最新的
-      deleteFile(tempUri).then(() => {
-        request.download({
-          url,
-          filename: tempUri,
-          success: (data) => {
-            const token = data.token
-            request.onDownloadComplete({
-              token,
-              success: () => {
-                file.access({
-                  uri: tempUri,
-                  success: () => resolve(true),
-                  fail: () => resolve(false),
-                })
-              },
-              fail: () => resolve(false),
-            })
-          },
-          fail: () => resolve(false),
-        })
-      })
-    })
-  }
-
-
-
-  // ====== 方案一：request.download 批量下载 + 本地拆分（主路径） ======
+  // ====== 请求.download 批量下载 + 本地拆分（主路径） ======
 
   /**
    * 用 request.download 下载一批章节的 JSON，保存为临时文件
@@ -228,60 +189,6 @@
     return { saved, failed }
   }
 
-  // ====== 方案二：fetch 批量下载（降级备选） ======
-
-  function downloadChapterBatch(bookId, from, to) {
-    return new Promise((resolve) => {
-      const fetchFn = getFetch()
-      if (!fetchFn) {
-        resolve(null)
-        return
-      }
-      fetchFn({
-        url: `${SERVER}/api/novel/chapters?id=${bookId}&from=${from}&to=${to}`,
-        method: 'GET',
-        responseType: 'json',
-        success: (res) => {
-          if (res.code === 200 || res.code === 206) {
-            let data = res.data
-            if (typeof data === 'string') {
-              try {
-                data = JSON.parse(data)
-              } catch (e) {
-                resolve(null)
-                return
-              }
-            }
-            resolve(data)
-          } else {
-            resolve(null)
-          }
-        },
-        fail: () => resolve(null),
-      })
-    })
-  }
-
-  function downloadChapterOne(bookId, index) {
-    return new Promise((resolve) => {
-      const fetchFn = getFetch()
-      if (!fetchFn) {
-        resolve(null)
-        return
-      }
-      fetchFn({
-        url: `${SERVER}/api/novel/chapter?id=${bookId}&index=${index}`,
-        method: 'GET',
-        responseType: 'text',
-        success: (res) => {
-          if (res.code === 200 || res.code === 206) resolve(res.data)
-          else resolve(null)
-        },
-        fail: () => resolve(null),
-      })
-    })
-  }
-
   const CATALOG_PAGE_SIZE = 50
 
   /**
@@ -297,8 +204,36 @@
       task.phase = 'catalog'
       task.progress = 0
     }
+
+    // 先一次 file.list 查出已存在的目录页，续传时跳过、不再重复拉整份目录
+    const havePage = new Set()
+    await new Promise((resolve) => {
+      file.list({
+        uri: 'internal://files/',
+        success: (data) => {
+          const files = (data && data.fileList) || []
+          const prefix = `catalog_titles_${bookId}_`
+          for (let k = 0; k < files.length; k++) {
+            const u = (files[k] && files[k].uri) || ''
+            const base = u.substring(u.lastIndexOf('/') + 1)
+            if (base.indexOf(prefix) === 0) {
+              const mm = base.match(/_(\d+)\.json$/)
+              if (mm) havePage.add(parseInt(mm[1], 10))
+            }
+          }
+          resolve()
+        },
+        fail: () => resolve(),
+      })
+    })
+
     for (let p = 0; p < pageCount; p++) {
       if (task && task.status !== 'running') break
+      if (havePage.has(p)) {
+        // 该页目录已存在，跳过（续传不重复下载目录）
+        if (task) task.progress = Math.round(((p + 1) / pageCount) * 10000) / 100
+        continue
+      }
       const from = p * CATALOG_PAGE_SIZE
       const to = Math.min(from + CATALOG_PAGE_SIZE, totalCount) - 1
       try {
@@ -350,6 +285,69 @@
     console.log(`[App] Catalog titles split into ${pageCount} pages`)
   }
 
+  // 下载水位：storage 键 dl_done_{bookId}，每批只写一个数字（比重写整个 meta 轻）
+  function getDoneCount(bookId) {
+    return new Promise((r) => {
+      storage.get({
+        key: `dl_done_${bookId}`,
+        success: (v) =>
+          r(
+            v === '' || v === undefined || v === null ? null : parseInt(v, 10)
+          ),
+        fail: () => r(null),
+      })
+    })
+  }
+  function setDoneCount(bookId, n) {
+    return new Promise((r) => {
+      storage.set({
+        key: `dl_done_${bookId}`,
+        value: String(n),
+        success: () => r(true),
+        fail: () => r(false),
+      })
+    })
+  }
+
+  // 写 book_{id}.json（离线标记、阅读进度等；下载水位已移到 storage）
+  function writeMeta(metaFileName, meta) {
+    return new Promise((r) => {
+      file.writeText({
+        uri: `internal://files/${metaFileName}`,
+        text: JSON.stringify(meta),
+        success: () => r(true),
+        fail: () => r(false),
+      })
+    })
+  }
+
+  // 旧书兼容：file.list 求 [0..) 连续已下好的章数（连续水位），供首次迁移出 doneCount
+  async function scanContiguousDone(dirPath, count) {
+    const have = new Set()
+    await new Promise((resolve) => {
+      file.list({
+        uri: dirPath,
+        success: (data) => {
+          const files = (data && data.fileList) || []
+          for (let k = 0; k < files.length; k++) {
+            const u = (files[k] && files[k].uri) || ''
+            const base = u.substring(u.lastIndexOf('/') + 1)
+            const m = base.match(/^(\d+)\.txt$/)
+            if (m) {
+              const idx = parseInt(m[1], 10)
+              if (idx >= 0 && idx < count) have.add(idx)
+            }
+          }
+          resolve()
+        },
+        fail: () => resolve(),
+      })
+    })
+    let done = 0
+    while (done < count && have.has(done)) done++
+    return done
+  }
+
   // ====== 主下载流程 ======
 
   async function downloadLoop(book) {
@@ -363,41 +361,38 @@
     // 逐页获取目录标题并存为小文件，每页 50 个标题（~2KB），手表离线可读
     await splitCatalogTitlePages(bookId, count, task)
 
-    const chaptersMeta = []
-
-    const now = Date.now()
-    const bookMeta = {
-      id: book.id,
-      name: book.name,
-      chapterCount: book.chapterCount,
-      currentChapter: 0,
-      isOffline: false,
-      importAt: now,
-      lastReadAt: now,
-      updatedAt: now,
-      progressMode: 'chunk',
-      chunkPageIndex: 0,
-      pageIndex: 0,
-      pageStartByte: 0,
-      chapters: chaptersMeta,
-    }
+    // 读取已有 meta（保留离线标记 / 阅读进度），没有才新建
     const metaFileName = `book_${book.id}.json`
-    await new Promise((r) => {
-      file.writeText({
-        uri: `internal://files/${metaFileName}`,
-        text: JSON.stringify(bookMeta),
-        success: () => {
-          console.log(
-            `[App] Meta saved with ${chaptersMeta.length} chapter titles`
-          )
-          r(true)
-        },
-        fail: (data, code) => {
-          console.log(`[App] Meta save fail: ${code}`)
-          r(false)
-        },
-      })
-    })
+    let bookMeta = null
+    const existingMetaText = await readText(
+      `internal://files/${metaFileName}`
+    )
+    if (existingMetaText) {
+      try {
+        bookMeta = JSON.parse(existingMetaText)
+      } catch (e) {
+        bookMeta = null
+      }
+    }
+    if (!bookMeta) {
+      const now = Date.now()
+      bookMeta = {
+        id: book.id,
+        name: book.name,
+        chapterCount: book.chapterCount,
+        currentChapter: 0,
+        isOffline: false,
+        importAt: now,
+        lastReadAt: now,
+        updatedAt: now,
+        progressMode: 'chunk',
+        chunkPageIndex: 0,
+        pageIndex: 0,
+        pageStartByte: 0,
+        chapters: [],
+      }
+      await writeMeta(metaFileName, bookMeta)
+    }
 
     // 1. 创建章节目录
     const dirPath = `internal://files/book_data_${book.id}`
@@ -409,289 +404,107 @@
       return
     }
 
-    // 2. 二分查找断点 + 空洞扫描，极速检测已下载章节
+    // 2. 确定下载起点：水位存 storage(dl_done_)，续传零扫描。
+    //    已完成(isOffline)直接跳过；storage 无水位(旧书/全新)才 file.list 求一次连续水位。
     task.phase = 'check'
     task.progress = 0
-    const existingSet = new Set()
-
-    function checkExists(idx) {
-      return new Promise((r) =>
-        file.access({
-          uri: `${dirPath}/${idx}.txt`,
-          success: () => r(true),
-          fail: () => r(false),
-        })
-      )
-    }
-
-    // 二分查找：找到第一个不存在的章节位置
-    let lo = 0, hi = count - 1, boundary = 0
-    if (await checkExists(count - 1)) {
-      // 最后一章都存在，大概率全下完了
-      boundary = count
-    } else if (!(await checkExists(0))) {
-      // 第一章都没有，全新下载
-      boundary = 0
+    let startIndex
+    if (bookMeta.isOffline === true) {
+      startIndex = count
     } else {
-      while (lo <= hi) {
-        const mid = Math.floor((lo + hi) / 2)
-        if (await checkExists(mid)) {
-          lo = mid + 1
-        } else {
-          hi = mid - 1
-        }
-      }
-      boundary = lo
-    }
-
-    // boundary 之前的章节大概率连续存在，先全部标记
-    for (let i = 0; i < boundary; i++) {
-      existingSet.add(`${i}.txt`)
-    }
-    task.progress = 30
-
-    // 在 boundary 之前抽样检查空洞（每隔 50 章查一个，发现空洞再细查）
-    const sampleStep = 50
-    for (let s = 0; s < boundary; s += sampleStep) {
-      if (!(await checkExists(s))) {
-        // 发现空洞，细查这个区间
-        const rangeEnd = Math.min(s + sampleStep, boundary)
-        for (let j = s; j < rangeEnd; j++) {
-          if (!(await checkExists(j))) {
-            existingSet.delete(`${j}.txt`)
-          }
-        }
+      const wm = await getDoneCount(bookId)
+      if (wm === null) {
+        startIndex = await scanContiguousDone(dirPath, count)
+        await setDoneCount(bookId, startIndex)
+      } else {
+        startIndex = wm
       }
     }
-    task.progress = 60
+    if (startIndex < 0) startIndex = 0
+    if (startIndex > count) startIndex = count
+    task.progress =
+      count > 0 ? Math.round((startIndex / count) * 10000) / 100 : 0
 
-    // boundary 之后：分批检查（可能有零星已下载的）
-    const tailBatch = 10
-    for (let ci = boundary; ci < count; ci += tailBatch) {
-      const batch = []
-      for (let j = ci; j < ci + tailBatch && j < count; j++) {
-        batch.push(j)
-      }
-      const results = await Promise.all(
-        batch.map((idx) => checkExists(idx).then((ok) => ok ? idx : -1))
-      )
-      for (const idx of results) {
-        if (idx >= 0) existingSet.add(`${idx}.txt`)
-      }
-      task.progress = 60 + Math.round(((ci - boundary + batch.length) / Math.max(count - boundary, 1)) * 40 * 100) / 100
-    }
-
-    const needCount = count - existingSet.size
-
-    if (needCount === 0) {
+    if (startIndex >= count) {
       task.progress = 100
       task.status = 'done'
       setScreenOn(false)
+      await setDoneCount(bookId, count)
       bookMeta.isOffline = true
       bookMeta.updatedAt = Date.now()
-      await new Promise((r) => {
-        file.writeText({
-          uri: `internal://files/${metaFileName}`,
-          text: JSON.stringify(bookMeta),
-          success: () => r(true),
-          fail: () => r(false),
-        })
-      })
+      await writeMeta(metaFileName, bookMeta)
       prompt.showToast({ message: `${book.name} 已完整` })
       return
     }
 
-    console.log(`[App] Need to download ${needCount}/${count} chapters`)
+    console.log(`[App] Resume from chapter ${startIndex}/${count}`)
 
-    // 3. 主路径：request.download 每次5章 + 本地拆分
-    const useSystemDownload = request && typeof request.download === 'function'
+    // 3. 顺序下载：每批 5 章，失败就地重试；重试用尽则停止（不跳过，保证 [0,doneCount) 连续）
+    task.phase = 'download'
+    const MAX_RETRY = 3
+    let i = startIndex
+    while (i < count) {
+      if (task.status !== 'running') break
 
-    let totalFail = 0
-    let consecutiveBatchFail = 0
-    let processedChapters = 0
+      const batchEnd = Math.min(i + BATCH_SIZE - 1, count - 1)
+      const indices = []
+      for (let j = i; j <= batchEnd; j++) indices.push(j)
 
-    if (useSystemDownload) {
-      task.phase = 'download'
-      console.log('[App] Using request.download batch mode')
-
-      let i = 0
-      while (i < count) {
+      let ok = false
+      for (let retry = 0; retry <= MAX_RETRY; retry++) {
         if (task.status !== 'running') break
-        if (consecutiveBatchFail > 3) {
-          console.log('[App] Too many batch fails, fallback to fetch')
-          prompt.showToast({ message: '切换到备用下载方式' })
-          break
-        }
-
-        const batchEnd = Math.min(i + BATCH_SIZE - 1, count - 1)
-
-        // 找出本批需要下载的章节
-        const missingIndices = []
-        for (let j = i; j <= batchEnd; j++) {
-          if (!existingSet.has(`${j}.txt`)) missingIndices.push(j)
-        }
-
-        if (missingIndices.length === 0) {
-          // 整批已存在，跳过
-          processedChapters = batchEnd + 1
-          task.progress = Math.round((processedChapters / count) * 10000) / 100
-          i = batchEnd + 1
-          continue
-        }
-
-        // request.download 下载这批章节的 JSON
-        const batchFrom = missingIndices[0]
-        const batchTo = missingIndices[missingIndices.length - 1]
-        const tempUri = await downloadBatchBySystem(bookId, batchFrom, batchTo)
-
+        const tempUri = await downloadBatchBySystem(bookId, i, batchEnd)
         if (tempUri) {
-          // 读取 JSON + 拆分为单章文件（轻量操作）
           const result = await splitBatchFile(
             tempUri,
             dirPath,
-            missingIndices,
-            existingSet
+            indices,
+            new Set()
           )
-
-          // 清理临时文件
           await deleteFile(tempUri)
-
-          if (result.saved > 0) {
-            consecutiveBatchFail = 0
-          } else {
-            consecutiveBatchFail++
+          if (result.failed === 0) {
+            ok = true
+            break
           }
-          totalFail += result.failed
-
-          // 让系统喘口气
-          await new Promise((r) => setTimeout(r, 100))
-        } else {
-          consecutiveBatchFail++
-          totalFail += missingIndices.length
         }
-
-        processedChapters = batchEnd + 1
-        task.progress = Math.round((processedChapters / count) * 10000) / 100
-        i = batchEnd + 1
+        // 失败 → 退避后重试（0.5s、1s、1.5s…）
+        if (retry < MAX_RETRY) {
+          await new Promise((r) => setTimeout(r, 500 * (retry + 1)))
+        }
       }
 
-      // 检查是否全部完成（没有降级）
-      if (consecutiveBatchFail <= 3 && task.status === 'running') {
-        task.status = 'done'
-        setScreenOn(false)
-        if (totalFail === 0) {
-          bookMeta.isOffline = true
-          bookMeta.updatedAt = Date.now()
-          await new Promise((r) => {
-            file.writeText({
-              uri: `internal://files/${metaFileName}`,
-              text: JSON.stringify(bookMeta),
-              success: () => {
-                console.log('[App] Final meta saved: isOffline=true')
-                r(true)
-              },
-              fail: () => r(false),
-            })
-          })
-          prompt.showToast({ message: `${book.name} 下载完成` })
-        } else {
-          prompt.showToast({
-            message: `${book.name} 缺${totalFail}章，点下载可补全`,
-          })
+      if (!ok) {
+        // 被取消/外部中断：不覆盖状态、不提示
+        if (task.status !== 'running') {
+          setScreenOn(false)
+          return
         }
-        return
-      }
-    }
-
-    // 4. 降级：fetch 批量下载
-    task.phase = 'batch'
-    console.log('[App] Using fetch batch mode')
-    let consecutiveFailCount = 0
-    let fetchFailCount = 0
-
-    let i = 0
-    while (i < count) {
-      if (task.status !== 'running') break
-      if (consecutiveFailCount > 50) {
-        prompt.showToast({ message: `失败过多，请稍后重试` })
+        // 重试用尽 → 停止，水位停在 i（storage，下次续传从这里接上）
+        await setDoneCount(bookId, i)
         task.status = 'error'
         setScreenOn(false)
-        break
+        prompt.showToast({ message: `网络中断，已存到第 ${i} 章，点继续重试` })
+        return
       }
 
-      const batchEnd = Math.min(i + BATCH_SIZE - 1, count - 1)
-      const missingIndices = []
-      for (let j = i; j <= batchEnd; j++) {
-        if (!existingSet.has(`${j}.txt`)) missingIndices.push(j)
-      }
-
-      if (missingIndices.length === 0) {
-        i = batchEnd + 1
-        task.progress = Math.round((i / count) * 10000) / 100
-        continue
-      }
-
-      const batchFrom = missingIndices[0]
-      const batchTo = missingIndices[missingIndices.length - 1]
-      const batchData = await downloadChapterBatch(bookId, batchFrom, batchTo)
-
-      if (batchData && typeof batchData === 'object') {
-        for (const idx of missingIndices) {
-          const key = String(idx)
-          if (batchData[key]) {
-            const ok = await saveChapterFile(dirPath, idx, batchData[key])
-            if (ok) {
-              existingSet.add(`${idx}.txt`)
-              consecutiveFailCount = 0
-            }
-          } else {
-            fetchFailCount++
-            consecutiveFailCount++
-          }
-          task.progress = Math.round(((idx + 1) / count) * 10000) / 100
-        }
-      } else {
-        for (const idx of missingIndices) {
-          if (task.status !== 'running') break
-          const text = await downloadChapterOne(bookId, idx)
-          if (text) {
-            await saveChapterFile(dirPath, idx, text)
-            existingSet.add(`${idx}.txt`)
-            consecutiveFailCount = 0
-          } else {
-            consecutiveFailCount++
-            fetchFailCount++
-          }
-          task.progress = Math.round(((idx + 1) / count) * 10000) / 100
-        }
-      }
-
+      // 整批成功 → 水位前进（storage，每批只写一个数字）
       i = batchEnd + 1
+      await setDoneCount(bookId, i)
+      task.progress = Math.round((i / count) * 10000) / 100
+      // 让系统喘口气
+      await new Promise((r) => setTimeout(r, 80))
     }
 
-    // 5. 完成
-    task.status = 'done'
-    setScreenOn(false)
-    const allFail = totalFail + fetchFailCount
-    if (allFail === 0) {
+    // 4. 全部完成（顺序下载走到 count，且未被取消/中断）
+    if (task.status === 'running') {
+      task.status = 'done'
+      await setDoneCount(bookId, count)
       bookMeta.isOffline = true
       bookMeta.updatedAt = Date.now()
-      await new Promise((r) => {
-        file.writeText({
-          uri: `internal://files/${metaFileName}`,
-          text: JSON.stringify(bookMeta),
-          success: () => {
-            console.log('[App] Final meta saved: isOffline=true')
-            r(true)
-          },
-          fail: () => r(false),
-        })
-      })
+      await writeMeta(metaFileName, bookMeta)
+      task.progress = 100
+      setScreenOn(false)
       prompt.showToast({ message: `${book.name} 下载完成` })
-    } else {
-      prompt.showToast({
-        message: `${book.name} 缺${allFail}章，点下载可补全`,
-      })
     }
   }
 

@@ -69,10 +69,16 @@
           <text class="book-author">{{ $item.author }}</text>
         </div>
         <div
-          if="{{!$item.isDownloaded}}"
+          if="{{!$item.isDownloaded && !$item.localExists}}"
           class="download-btn"
           @click="startDownload($item)">
           <text class="btn-icon">下载</text>
+        </div>
+        <div
+          if="{{!$item.isDownloaded && $item.localExists}}"
+          class="continue-btn"
+          @click="startDownload($item)">
+          <text class="btn-icon">继续</text>
         </div>
         <div if="{{$item.isDownloaded}}" class="downloaded-tag">
           <text class="btn-icon">已下载</text>
@@ -468,6 +474,19 @@
       .download-btn {
         .wrapper();
         background-color: #295aff;
+        width: 100px;
+        height: 60px;
+        border-radius: 30px;
+        text {
+          color: #ffffff;
+        }
+        :active {
+          opacity: 0.3;
+        }
+      }
+      .continue-btn {
+        .wrapper();
+        background-color: #ff9500;
         width: 100px;
         height: 60px;
         border-radius: 30px;

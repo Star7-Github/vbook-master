@@ -45,11 +45,13 @@
             @touchcancel="handleTouchCancel"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 70 : 8}}px"></div>
               <text
                 class="page-text"
                 style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
                 {{ currentPageText }}
               </text>
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 190 : 30}}px"></div>
             </div>
           </scroll>
 
@@ -71,11 +73,13 @@
             @touchcancel="handleTouchCancel"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 70 : 8}}px"></div>
               <text
                 class="page-text"
                 style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
                 {{ currentPageText }}
               </text>
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 190 : 30}}px"></div>
             </div>
           </scroll>
         </div>
@@ -90,57 +94,51 @@
         </div>
       </swiper>
 
-      <scroll
-        if="{{!isLoading && trueScrollBeta && readerBodyVisible && activeScrollSlot == 0}}"
-        id="pageScrollTrueA"
+      <list
+        if="{{!isLoading && trueScrollBeta}}"
+        id="trueList"
         class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
-        scroll-y="true"
-        bounces="false"
-        touch-focusable="true"
-        rotation-sensitivity="2"
-        scroll-top="{{ scrollTop }}"
-        onscroll="handleScrollA"
-        onscrollbottom="handleScrollBottomA"
+        scrollbar="false"
+        onscrollbottom="handleTrueListBottom"
+        onscrollindex="handleTrueListScroll"
         onlongpress="handleLongPress"
         @touchstart="handleTouchStart"
-        @touchmove="handleTouchMove"
         @touchend="handleTouchEnd"
         @touchcancel="handleTouchCancel"
         style="background-color: {{readerStyle.bgColor}}">
-        <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+        <list-item type="topspace">
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 70 : 8}}px"></div>
+        </list-item>
+        <list-item
+          type="prev"
+          if="{{trueHasPrev}}"
+          class="true-prev-item"
+          @click="goPrevTrueChapter">
+          <text class="true-end" style="color: {{readerStyle.dimColor}}">
+            —— 点此返回上一章 ——
+          </text>
+        </list-item>
+        <list-item
+          type="para"
+          class="true-para {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+          for="{{paragraphs}}"
+          tid="tid">
           <text
             class="page-text"
             style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
-            {{ currentPageText }}
+            {{ $item.text }}
           </text>
-        </div>
-      </scroll>
-
-      <scroll
-        if="{{!isLoading && trueScrollBeta && readerBodyVisible && activeScrollSlot == 1}}"
-        id="pageScrollTrueB"
-        class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
-        scroll-y="true"
-        bounces="false"
-        touch-focusable="true"
-        rotation-sensitivity="2"
-        scroll-top="{{ scrollTop }}"
-        onscroll="handleScrollB"
-        onscrollbottom="handleScrollBottomB"
-        onlongpress="handleLongPress"
-        @touchstart="handleTouchStart"
-        @touchmove="handleTouchMove"
-        @touchend="handleTouchEnd"
-        @touchcancel="handleTouchCancel"
-        style="background-color: {{readerStyle.bgColor}}">
-        <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+        </list-item>
+        <list-item type="end" if="{{trueChapterEnded}}" class="true-end-item">
           <text
-            class="page-text"
-            style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
-            {{ currentPageText }}
+            class="true-end"
+            @click="goNextTrueChapter"
+            style="color: {{readerStyle.dimColor}}">
+            {{ trueEndText }}
           </text>
-        </div>
-      </scroll>
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 190 : 30}}px"></div>
+        </list-item>
+      </list>
 
       <div if="{{!isLoading}}" class="hud-bottom" @click="openCatalog">
         <text style="color: {{readerStyle.dimColor}}">
@@ -158,6 +156,12 @@
         <div class="tip-button" @click="closeReadTip">
           <text>知道了</text>
         </div>
+      </div>
+    </div>
+
+    <div if="{{pageTurning && !isLoading}}" class="page-turning-overlay">
+      <div class="page-turning-dot">
+        <vw-loading></vw-loading>
       </div>
     </div>
   </stack>
@@ -178,6 +182,8 @@
   const PRELOAD_PAGES = 4
   const PRELOAD_IMMEDIATE_PAGES = 2
   const AUTO_TICK_MS = 80
+  const PAGE_TURN_COOLDOWN_MS = 300
+  const TRUE_FILL_AHEAD = 16
   const TRUE_SCROLL_CHUNK_BYTES = 1024
   const TRUE_SCROLL_RENDER_CHUNKS = 3
   const TRUE_SCROLL_FILL_CHUNKS = 4
@@ -414,6 +420,11 @@
       isLoading: true,
       readerBodyVisible: true,
       activeScrollSlot: 0,
+      pageTurning: false,
+      paragraphs: [],
+      trueChapterEnded: false,
+      trueEndText: '',
+      trueHasPrev: false,
       showReadTip: false,
 
       autoMode: false,
@@ -527,14 +538,12 @@
           !this.isLoading
         ) {
           let reloadIndex = this.currentPageIndex
-          if (!oldTrueScrollBeta && this.trueScrollBeta) {
-            reloadIndex = Math.floor(
-              (this.currentPageIndex * PAGE_BYTES) / TRUE_SCROLL_CHUNK_BYTES
-            )
-          } else if (oldTrueScrollBeta && !this.trueScrollBeta) {
-            reloadIndex = Math.floor(
-              (this.currentPageIndex * TRUE_SCROLL_CHUNK_BYTES) / PAGE_BYTES
-            )
+          if (
+            (!oldTrueScrollBeta && this.trueScrollBeta) ||
+            (oldTrueScrollBeta && !this.trueScrollBeta)
+          ) {
+            // 切进/切出真滚动：分页页号与段号语义不通，安全起见当前章从头重载
+            reloadIndex = 0
           }
           this.loadChapter(
             this.currentChapter,
@@ -557,6 +566,7 @@
       this.stopAutoMode()
       this.clearForceScrollTimer()
       this.clearBodyResetTimer()
+      this.hideTurnSpinnerNow()
       this.stopClock()
       this.releaseKeepScreenOn()
     },
@@ -567,6 +577,7 @@
       this.stopAutoMode()
       this.clearForceScrollTimer()
       this.clearBodyResetTimer()
+      this.hideTurnSpinnerNow()
       this.stopClock()
       this.releaseKeepScreenOn()
     },
@@ -580,6 +591,8 @@
       if (this._scrollMetricTimer) clearTimeout(this._scrollMetricTimer)
       if (this._bodyResetTimer) clearTimeout(this._bodyResetTimer)
       if (this._focusScrollTimer) clearTimeout(this._focusScrollTimer)
+      if (this._deferPrefetchTimer) clearTimeout(this._deferPrefetchTimer)
+      if (this._turnSpinnerHideTimer) clearTimeout(this._turnSpinnerHideTimer)
       this.clearForceScrollTimer()
       if (this._saveTimer) clearTimeout(this._saveTimer)
       this._readerActive = true
@@ -600,6 +613,17 @@
       this.nextPageText = ''
       this._readerTouching = false
       this._touchMoved = false
+      this.paragraphs = []
+      this.trueChapterEnded = false
+      this.trueEndText = ''
+      this.trueHasPrev = false
+      this._trueByteCursor = 0
+      this._trueTailBuffer = ''
+      this._trueChapterDone = false
+      this._trueChapterMissing = false
+      this._trueBusy = false
+      this._trueFilling = false
+      this._trueParaSeq = 0
       this._trueChunks = []
       this._trueChunkCache = {}
       this._trueChunkReads = {}
@@ -623,6 +647,10 @@
       this._swiperResetting = false
       this._ignoreSwipeChangeUntil = 0
       this._focusScrollTimer = null
+      this._deferPrefetchTimer = null
+      this._turnSpinnerHideTimer = null
+      this.pageTurning = false
+      this._turnCooldownUntil = 0
       this.swipeIndex = 0
       this._pageSlices = []
       this._pendingPageModeSliceIndex = 0
@@ -644,7 +672,7 @@
     },
     getCurrentScrollId() {
       if (this.trueScrollBeta) {
-        return this.activeScrollSlot === 1 ? 'pageScrollTrueB' : 'pageScrollTrueA'
+        return 'trueList'
       }
       return this.activeScrollSlot === 1 ? 'pageScrollB' : 'pageScrollA'
     },
@@ -882,19 +910,17 @@
             )
             if (
               this.trueScrollBeta &&
-              typeof meta.trueChunkIndex === 'number'
+              typeof meta.trueParaIndex === 'number'
             ) {
-              this.currentPageIndex = Math.max(0, meta.trueChunkIndex)
+              this.currentPageIndex = Math.max(0, meta.trueParaIndex)
+            } else if (this.trueScrollBeta) {
+              // 真滚动旧存档无段号：从本章开头读起
+              this.currentPageIndex = 0
             } else if (
               this.pageMode &&
               typeof meta.pageModeChunkIndex === 'number'
             ) {
               this.currentPageIndex = Math.max(0, meta.pageModeChunkIndex)
-            } else if (this.trueScrollBeta && typeof meta.chunkPageIndex === 'number') {
-              this.currentPageIndex = Math.max(
-                0,
-                Math.floor((meta.chunkPageIndex * PAGE_BYTES) / TRUE_SCROLL_CHUNK_BYTES)
-              )
             } else if (typeof meta.chunkPageIndex === 'number') {
               this.currentPageIndex = Math.max(0, meta.chunkPageIndex)
             } else if (typeof meta.pageIndex === 'number') {
@@ -920,6 +946,16 @@
     resetChapterState() {
       this._pageCache = {}
       this._pageReads = {}
+      this.paragraphs = []
+      this.trueChapterEnded = false
+      this.trueEndText = ''
+      this.trueHasPrev = false
+      this._trueByteCursor = 0
+      this._trueTailBuffer = ''
+      this._trueChapterDone = false
+      this._trueChapterMissing = false
+      this._trueBusy = false
+      this._trueFilling = false
       this._trueChunks = []
       this._trueChunkCache = {}
       this._trueChunkReads = {}
@@ -991,12 +1027,17 @@
       this._filePath = `${dirPath}/${this.currentChapter}.txt`
 
       if (this.trueScrollBeta) {
-        this.showTrueScrollWindow(
+        // 真滚动：走新的 <list> 段落引擎（targetPage 语义=续读段号）
+        this.startTrueList(
           this.currentChapter,
           targetPage === 'last' ? 0 : targetPage
         )
         return
       }
+
+      // 章节加载：亮 Loading 遮罩；isLoading 期间被全屏圈盖住，转 false 进入布局阶段后由遮罩接管，
+      // 直到 applyLoadedPage 的 endTurnSpinner 在布局帧之后收圈
+      this.beginTurnSpinner()
 
       if (targetPage === 'last') {
         this.showPage(0, 0, shouldRebuildScrollBody)
@@ -1093,6 +1134,54 @@
         this.scrollTop = 0
         this.focusCurrentScroll(30)
       }, 20)
+    },
+    beginTurnSpinner() {
+      // 翻页/翻章前显示 Loading 遮罩；清掉可能残留的收圈定时器
+      if (this._turnSpinnerHideTimer) {
+        clearTimeout(this._turnSpinnerHideTimer)
+        this._turnSpinnerHideTimer = null
+      }
+      this.pageTurning = true
+    },
+    endTurnSpinner() {
+      // 收圈必须用 setTimeout：翻页重活(整块文本布局)会阻塞主线程一帧，
+      // 定时器天然排在这帧之后触发，于是 Loading 在卡顿期间保持可见、内容出现后才消失；
+      // 快翻则这帧几乎瞬时，Loading 一闪即隐。
+      if (this._turnSpinnerHideTimer) {
+        clearTimeout(this._turnSpinnerHideTimer)
+        this._turnSpinnerHideTimer = null
+      }
+      this._turnSpinnerHideTimer = setTimeout(() => {
+        this._turnSpinnerHideTimer = null
+        this.pageTurning = false
+        // 与关圈同一刻(此刻已越过卡顿帧)开启冷却期：吸收卡顿期间积压、解冻瞬间才涌出的连点，防连跳章
+        this._turnCooldownUntil = Date.now() + PAGE_TURN_COOLDOWN_MS
+      }, 30)
+    },
+    hideTurnSpinnerNow() {
+      // 未真正发生翻页（已是首/末页、章节未下载等）时立即收圈，避免遮罩残留
+      if (this._turnSpinnerHideTimer) {
+        clearTimeout(this._turnSpinnerHideTimer)
+        this._turnSpinnerHideTimer = null
+      }
+      this.pageTurning = false
+      this._turnCooldownUntil = Date.now() + PAGE_TURN_COOLDOWN_MS
+    },
+    triggerManualTurn(fn) {
+      // 手动翻页入口：先亮 Loading 并让出一帧使其绘制，再执行实际翻页
+      // 加载/翻页进行中，或翻页刚结束的冷却期内(吸收卡顿期间积压的连点)，一律忽略，防瞎点/防连跳章
+      if (
+        this.isLoading ||
+        this.pageTurning ||
+        Date.now() < (this._turnCooldownUntil || 0)
+      )
+        return
+      if (this.trueScrollBeta || this.pageMode) {
+        fn()
+        return
+      }
+      this.beginTurnSpinner()
+      setTimeout(fn, 0)
     },
     forceScrollTo(top) {
       const target = Math.max(0, Math.round(normalizeNumber(top, 0)))
@@ -1354,18 +1443,19 @@
         this.pageModeSliceIndex = 0
         this.currentPageText = page.text
       }
-      const restoreTop = this.pageMode
-        ? 0
-        : Math.min(
-            Math.max(0, normalizeNumber(this._pendingScrollTop, 0)),
-            Math.max(
-              0,
-              this.estimateTextHeight(page.text) - this.estimateViewportHeight()
-            )
-          )
       if (rebuildScrollBody && !this.pageMode && !this.trueScrollBeta) {
+        // 翻页/翻章统一走 slot 翻转重建（可靠回顶）；重建那~1s由 pageTurning 遮罩 Loading 兜住
         this.rebuildScrollBodyAtTop()
       } else {
+        const restoreTop = this.pageMode
+          ? 0
+          : Math.min(
+              Math.max(0, normalizeNumber(this._pendingScrollTop, 0)),
+              Math.max(
+                0,
+                this.estimateTextHeight(page.text) - this.estimateViewportHeight()
+              )
+            )
         this.forceScrollTo(restoreTop)
         this._lastScrollY = restoreTop
         this._autoScrollTop = restoreTop
@@ -1375,12 +1465,23 @@
       this._pageAtBottom = false
       this.isLoading = false
       this.entryType = ''
-      this.preloadAround(index)
-      this.refreshSwipePreviewTexts()
       this.saveProgressThrottled()
       this.refreshScrollMetricsSoon()
       this.focusCurrentScroll(100)
       this.resumeAutoMode(500)
+      // 先让当前页渲染完，再后台预取相邻页/预览：
+      // 避免进章/翻章瞬间同时解码 3~4 个 3KB 分页(readArrayBuffer+JS解码+排版)抢占首屏渲染导致卡顿
+      const prefetchLoadId = this._chapterLoadId
+      if (this._deferPrefetchTimer) clearTimeout(this._deferPrefetchTimer)
+      this._deferPrefetchTimer = setTimeout(() => {
+        this._deferPrefetchTimer = null
+        if (!this._readerActive || this._chapterLoadId !== prefetchLoadId) return
+        this.preloadAround(this.currentPageIndex)
+        this.refreshSwipePreviewTexts()
+      }, 120)
+      // 翻页/翻章收圈：setTimeout 让隐藏排在“重活渲染帧”之后（渲染阻塞主线程，定时器排其后），
+      // 于是 Loading 在卡顿期间可见、内容出现后才消失
+      this.endTurnSpinner()
     },
     showPage(pageIndex, sliceIndex, rebuildScrollBody) {
       const index = Math.max(0, Number(pageIndex) || 0)
@@ -1398,6 +1499,7 @@
               '该章节尚未下载\n\n请打开手机端 OrbitV 应用，进入本书详情页继续下载后续章节。'
             this.currentPageIndex = 0
             this.isLoading = false
+            this.hideTurnSpinnerNow()
           }
           return
         }
@@ -1414,6 +1516,219 @@
       const chapter = Math.max(0, Number(chapterIndex) || 0)
       const dirPath = `internal://files/book_data_${this.bookId}`
       return `${dirPath}/${chapter}.txt`
+    },
+    splitTrueParagraphs(text) {
+      // 真滚动专用轻量拆段：按源换行拆、去空行、段首加全角缩进。
+      // 不走 normalizeNovelText 的跨行合并/重排（那会在每块 3KB 边界把段落拦腰拆开）
+      if (!text) return []
+      const out = []
+      const lines = String(text).replace(/\r/g, '').split('\n')
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim()
+        if (t) out.push('　　' + t)
+      }
+      return out
+    },
+    fillTrueList(loadId, minLen, onReady) {
+      // 连续小口读，直到 paragraphs.length >= minLen 或本章读尽。
+      // 保证有足够内容可滚动 → onscrollbottom 能再次触发；也化解“超长无换行行使列表不增长”的停滞。
+      // _trueFilling 锁封死"读间隙 onscrollbottom 再次触发导致两个 fill 并发"的窗口。
+      this._trueFilling = true
+      const step = () => {
+        if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
+          this._trueFilling = false
+          return
+        }
+        if (this.paragraphs.length >= minLen || this._trueChapterDone) {
+          this._trueFilling = false
+          if (onReady) onReady()
+          return
+        }
+        this.readTrueSlice(loadId, () => setTimeout(step, 0))
+      }
+      this.readTrueSlice(loadId, step)
+    },
+    startTrueList(chapter, startParaIdx) {
+      // 真滚动进章/续读主入口（替代旧 showTrueScrollWindow）：清空段落→小口读第一块→定位到续读段
+      this.paragraphs = []
+      this.trueChapterEnded = false
+      this.trueEndText = ''
+      this.trueHasPrev = false
+      this._trueByteCursor = 0
+      this._trueTailBuffer = ''
+      this._trueChapterDone = false
+      this._trueChapterMissing = false
+      this._trueBusy = false
+      this.currentChapter = Math.max(0, Number(chapter) || 0)
+      this.trueHasPrev = this.currentChapter > 0 // 非首章才显示章首"返回上一章"标记
+      this._filePath = this.getTrueChapterPath(this.currentChapter)
+      this.updateTitle(this.currentChapter)
+      const target = Math.max(0, Number(startParaIdx) || 0)
+      const loadId = this._chapterLoadId
+      // 读到"续读段 + 一屏余量"或章末，保证进章后可滚动（否则短内容 onscrollbottom 不触发会卡）
+      this.fillTrueList(loadId, target + TRUE_FILL_AHEAD, () => {
+        if (this._chapterLoadId !== loadId) return
+        this.currentPageIndex = Math.min(
+          target,
+          Math.max(0, this.paragraphs.length - 1)
+        )
+        this.isLoading = false
+        this.entryType = ''
+        // 章首若有"返回上一章"标记(它是列表第0项)，段号需 +1 才是列表下标
+        // 列表下标 = 段号 + 顶部占位项(1) + 章首"上一章"标记(trueHasPrev)
+        const idx =
+          this.currentPageIndex + 1 + (this.trueHasPrev ? 1 : 0)
+        setTimeout(() => {
+          if (this._chapterLoadId !== loadId) return
+          const el = this.$element && this.$element('trueList')
+          if (el && el.scrollTo) el.scrollTo({ index: idx })
+          this.focusCurrentScroll(60)
+        }, 60)
+        this.saveProgressThrottled()
+      })
+    },
+    readTrueSlice(loadId, done) {
+      // 从 _trueByteCursor 顺序读约 3KB→UTF-8 安全解码→拼上块半截段→按源换行拆段→concat 到尾部。
+      // 只追加、永不删头、无像素补偿（这是旧真滚动“连跳章”的根因，已彻底移除）
+      if (this._trueBusy || this._trueChapterDone) {
+        if (done) done()
+        return
+      }
+      this._trueBusy = true
+      const cursor = this._trueByteCursor
+      const readStart = Math.max(0, cursor - PAGE_LOOKBACK_BYTES)
+      const localStart = cursor - readStart
+      const readLength = PAGE_BYTES + PAGE_LOOKBACK_BYTES + PAGE_EXTRA_BYTES
+      file.readArrayBuffer({
+        uri: this._filePath,
+        position: readStart,
+        length: readLength,
+        success: (res) => {
+          if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
+            this._trueBusy = false
+            return
+          }
+          const raw = res.buffer || new Uint8Array(0)
+          const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+          const hasBytes = bytes.length > localStart
+          const rawText = hasBytes
+            ? decodeFixedBytes(bytes, localStart, PAGE_BYTES)
+            : ''
+          const isEOF = !(
+            bytes.length >= readLength || bytes.length > localStart + PAGE_BYTES
+          )
+          const full = (this._trueTailBuffer || '') + rawText
+          let head, tail
+          if (isEOF || !hasBytes) {
+            head = full
+            tail = ''
+          } else {
+            const nl = full.lastIndexOf('\n')
+            head = nl >= 0 ? full.slice(0, nl) : ''
+            tail = nl >= 0 ? full.slice(nl + 1) : full
+            // 保护：超长无换行行会无限堆积拖垮渲染，累计超阈值强制成段
+            if (!head && tail.length > 2000) {
+              head = tail
+              tail = ''
+            }
+          }
+          this._trueTailBuffer = tail
+          const segs = this.splitTrueParagraphs(head)
+          if (segs.length > 0) {
+            const items = []
+            for (let i = 0; i < segs.length; i++) {
+              this._trueParaSeq = (this._trueParaSeq || 0) + 1
+              items.push({ text: segs[i], tid: this._trueParaSeq })
+            }
+            this.paragraphs = this.paragraphs.concat(items)
+          }
+          this._trueByteCursor = cursor + PAGE_BYTES
+          if (isEOF || !hasBytes) {
+            this._trueChapterDone = true
+            // 本章读尽：末尾亮出"点此读下一章"标记（不自动翻章，防误触）
+            this.trueChapterEnded = true
+            const isLast =
+              this.totalChapters > 0 &&
+              this.currentChapter >= this.totalChapters - 1
+            this.trueEndText = isLast
+              ? '—— 已经是最后一章 ——'
+              : '—— 本章已读完，点此进入下一章 ——'
+          }
+          this._trueBusy = false
+          this.saveProgressThrottled()
+          if (done) done()
+        },
+        fail: () => {
+          if (this._chapterLoadId !== loadId) {
+            this._trueBusy = false
+            return
+          }
+          if (!this.paragraphs || this.paragraphs.length === 0) {
+            this._trueParaSeq = (this._trueParaSeq || 0) + 1
+            this.paragraphs = [
+              {
+                text: '　　该章节尚未下载，请打开手机端 OrbitV 应用继续下载后续章节。',
+                tid: this._trueParaSeq,
+              },
+            ]
+          }
+          this._trueChapterDone = true
+          this._trueChapterMissing = true
+          this._trueBusy = false
+          this.isLoading = false
+          if (done) done()
+        },
+      })
+    },
+    handleTrueListBottom() {
+      // <list> 滚到底：
+      // 本章没读完→循环补读到列表够长（保证仍可滚动，并化解"超长无换行行使列表不增长"的停滞）；
+      // 本章已读完→【不自动翻章】，末尾"点此读下一章"由用户点击 goNextTrueChapter 决定，防误触跳章
+      if (!this.trueScrollBeta || this._trueBusy || this._trueFilling) return
+      if (this._trueChapterDone) return
+      const loadId = this._chapterLoadId
+      this.fillTrueList(loadId, this.paragraphs.length + TRUE_FILL_AHEAD, () => {})
+    },
+    goNextTrueChapter() {
+      // 章尾"点此读下一章"标记的点击处理：只有明确点击才翻章（触底不再自动翻）
+      if (!this.trueScrollBeta || this._trueBusy || this._trueFilling) return
+      const next = this.currentChapter + 1
+      if (this.totalChapters > 0 && next >= this.totalChapters) {
+        prompt.showToast({ message: '已经是最后一章了' })
+        return
+      }
+      // 复用 loadChapter：isLoading 全屏"加载中"作明确过渡 → resetChapterState → startTrueList 从新章顶部
+      this.loadChapter(next, 0)
+    },
+    goPrevTrueChapter() {
+      // 章首"点此返回上一章"标记的点击处理：回到上一章顶部
+      if (!this.trueScrollBeta || this._trueBusy || this._trueFilling) return
+      if (this.currentChapter <= 0) {
+        prompt.showToast({ message: '已经是第一章了' })
+        return
+      }
+      this.loadChapter(this.currentChapter - 1, 0)
+    },
+    handleTrueListScroll(evt) {
+      // <list> 的 scrollindex 事件（onscrollindex）：回传可视范围首/末项下标，用首项近似当前可见段号
+      if (!evt || !this.trueScrollBeta) return
+      // 章首"返回上一章"标记占列表第0项时，可视首项下标要减去偏移才是段号
+      // 顶部占位项(1) + 章首"上一章"标记(trueHasPrev)，可视首项下标减去它才是段号
+      const pad = 1 + (this.trueHasPrev ? 1 : 0)
+      const first =
+        typeof evt.first === 'number'
+          ? evt.first
+          : typeof evt.index === 'number'
+            ? evt.index
+            : this.currentPageIndex + pad
+      const idx = Math.max(
+        0,
+        Math.min(first - pad, Math.max(0, this.paragraphs.length - 1))
+      )
+      if (idx !== this.currentPageIndex) {
+        this.currentPageIndex = idx
+        this.saveProgressThrottled()
+      }
     },
     makeTrueScrollChunk(chunk) {
       return {
@@ -1975,6 +2290,7 @@
         this.currentChapter--
         this.loadChapter(this.currentChapter, 0, 0, !this.pageMode)
       } else {
+        this.hideTurnSpinnerNow()
         prompt.showToast({ message: '已经是第一页了' })
         this.resumeAutoMode(600)
       }
@@ -1986,6 +2302,7 @@
         this.currentChapter--
         this.loadChapter(this.currentChapter, 0, 0, resetScrollBody !== false)
       } else {
+        this.hideTurnSpinnerNow()
         prompt.showToast({ message: '已经是第一章了' })
         this.resumeAutoMode(600)
       }
@@ -1997,6 +2314,7 @@
         this.totalChapters > 0 &&
         this.currentChapter >= this.totalChapters - 1
       ) {
+        this.hideTurnSpinnerNow()
         prompt.showToast({ message: '已经是最后一章了' })
         this.stopAutoMode()
         return
@@ -2176,13 +2494,7 @@
       this.clearAutoTimer()
       if (!this.canAutoRun()) return
       if (this.trueScrollBeta) {
-        this.ensureTrueScrollAhead(true)
-        this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
-        this._autoScrollTop = normalizeNumber(this._lastScrollY, 0)
-        this._lastAutoTickAt = Date.now()
-        this._autoTimer = setInterval(() => {
-          this.runAutoScrollTick()
-        }, AUTO_TICK_MS)
+        // 新 <list> 真滚动暂不支持自动滚动（无像素级 scrollTop 控制），此模式下不启用自动阅读
         return
       }
       if (this.pageMode) {
@@ -2360,7 +2672,7 @@
       if (this.isLoading || this.trueScrollBeta || this.showReadTip) {
         this.resumeAutoMode(400)
       } else {
-        this.nextPage(false)
+        this.triggerManualTurn(() => this.nextPage(false))
       }
 
       setTimeout(() => {
@@ -2409,7 +2721,9 @@
       this._touchMoved = false
       this.pauseAutoMode()
       this.focusCurrentScroll(0)
-      if (!this.trueScrollBeta && !this.isLoading) {
+      // 预取已在进页时完成；仅当预览尚未就绪时补一次，
+      // 避免每次手指按下都重复解码相邻页、卡住滚动手势起点
+      if (!this.trueScrollBeta && !this.isLoading && !this.nextPageText) {
         this.preloadAround(this.currentPageIndex)
         this.refreshSwipePreviewTexts()
       }
@@ -2439,10 +2753,10 @@
         if (this._lastScrollY < 40) this.ensureTrueScrollBehind(false)
       } else if (isTap && this._touchX <= edge) {
         changedPage = true
-        this.prevPage()
+        this.triggerManualTurn(() => this.prevPage())
       } else if (isTap && this._touchX >= width - edge) {
         changedPage = true
-        this.nextPage(false)
+        this.triggerManualTurn(() => this.nextPage(false))
       }
 
       if (!changedPage) {
@@ -2529,7 +2843,7 @@
     buildProgressMeta() {
       const now = Date.now()
       const pageIndex = this.trueScrollBeta
-        ? Math.floor((this.currentPageIndex * TRUE_SCROLL_CHUNK_BYTES) / PAGE_BYTES)
+        ? Math.floor((this._trueByteCursor || 0) / PAGE_BYTES)
         : this.currentPageIndex
       const scrollTop = this.trueScrollBeta || this.pageMode
         ? 0
@@ -2547,11 +2861,12 @@
             : 'chunk',
         lastReadAt: now,
         updatedAt: now,
-        trueChunkIndex: this.trueScrollBeta ? this.currentPageIndex : undefined,
+        trueParaIndex: this.trueScrollBeta ? this.currentPageIndex : undefined,
+        trueChunkIndex: undefined,
         chunkPageIndex: pageIndex,
         pageIndex: pageIndex,
         pageStartByte: this.trueScrollBeta
-          ? this.currentPageIndex * TRUE_SCROLL_CHUNK_BYTES
+          ? this._trueByteCursor || 0
           : this.currentPageIndex * PAGE_BYTES,
         scrollTop: scrollTop,
         pageModeChunkIndex: this.pageMode ? this.currentPageIndex : undefined,
@@ -2571,8 +2886,13 @@
           old = {}
         }
         // 合并进旧 meta：读书只应更新进度，不能把 isOffline(已下载完整)
-        // 及 importAt 等已有字段冲掉
-        const merged = Object.assign({}, old, meta)
+        // 及 importAt 等已有字段冲掉。只覆盖有值的字段——buildProgressMeta 对非当前模式的
+        // 字段(如分页时的 trueParaIndex)写 undefined，若直接 assign 会被 JSON 丢弃从而抹掉
+        // 另一模式已存的位置；逐键只写非 undefined 值可让两模式进度互不清除。
+        const merged = Object.assign({}, old)
+        for (const k in meta) {
+          if (meta[k] !== undefined) merged[k] = meta[k]
+        }
         merged.isOffline = old.isOffline === true
         const text = JSON.stringify(merged)
         file.writeText({ uri: simplePath, text: text })
@@ -2675,9 +2995,44 @@
     padding-left: 76px;
     padding-right: 76px;
   }
+  .tail-pad {
+    width: 100%;
+  }
   .page-text {
     width: 100%;
     text-overflow: clip;
+  }
+  .true-para {
+    width: 100%;
+    flex-direction: column;
+  }
+  .true-para.square {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+  .true-para.round {
+    padding-left: 76px;
+    padding-right: 76px;
+  }
+  .true-prev-item {
+    width: 100%;
+    justify-content: center;
+    align-items: center;
+    padding: 36px 20px 24px 20px;
+    @media screen and (device: watch-round) {
+      padding-top: 90px;
+    }
+  }
+  .true-end-item {
+    width: 100%;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 30px 20px 20px 20px;
+  }
+  .true-end {
+    text-align: center;
+    font-size: 26px;
   }
   .tip-mask {
     position: absolute;
@@ -2719,5 +3074,20 @@
   .tip-button text {
     color: #ffffff;
     font-size: 28px;
+  }
+  .page-turning-overlay {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    justify-content: center;
+    align-items: center;
+  }
+  .page-turning-dot {
+    width: 96px;
+    height: 96px;
+    border-radius: 48px;
+    background-color: rgba(0, 0, 0, 0.35);
+    justify-content: center;
+    align-items: center;
   }
 </style>

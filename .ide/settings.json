@@ -1,5 +1,5 @@
 {
-    "blue-os-previewer.device": "watch-square",
+    "blue-os-previewer.device": "watch-round",
     "blue-os-previewer.appUpdateMethod": 1,
     "blue-os-previewer.resolution": {
         "watch-round": {

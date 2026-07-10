@@ -318,7 +318,9 @@
       this.prepareLeave()
       this.getReaderUri((uri) => {
         setTimeout(() => {
-          router.replace({
+          // ScrollReader 是 singleTask 且已在栈中：用 push 会弹掉上面的 Catalog、
+          // 复用已有实例走 onRefresh，栈收敛为一个，返回即正常退出（用 replace 会留下重复栈项）
+          router.push({
             uri: uri,
             params: {
               bookId: this.bookId,

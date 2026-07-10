@@ -74,7 +74,8 @@
         })
       } else {
         this.getReaderUri((uri) => {
-          router.replace({
+          // 同 Catalog：ScrollReader 是 singleTask 已在栈中，用 push 复用+收栈，返回才正常
+          router.push({
             uri: uri,
             params: {
               bookId: this.bookId,
