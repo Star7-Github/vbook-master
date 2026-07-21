@@ -24,6 +24,12 @@
       </div>
     </list-item>
 
+    <list-item type="li" class="itemWrapper" @click="openTutorial">
+      <div class="setting-item">
+        <text class="label">使用教程</text>
+        <text class="value">›</text>
+      </div>
+    </list-item>
     <list-item type="li" class="itemWrapper">
       <div class="setting-item">
         <div class="label-des">
@@ -369,6 +375,9 @@
     },
     back() {
       router.back()
+    },
+    openTutorial() {
+      router.push({ uri: '/pages/Tutorial' })
     },
   }
 </script>

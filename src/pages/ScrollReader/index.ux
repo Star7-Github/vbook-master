@@ -45,13 +45,13 @@
             @touchcancel="handleTouchCancel"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
-              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 70 : 8}}px"></div>
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
               <text
                 class="page-text"
                 style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
                 {{ currentPageText }}
               </text>
-              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 190 : 30}}px"></div>
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 100 : 30}}px"></div>
             </div>
           </scroll>
 
@@ -73,13 +73,13 @@
             @touchcancel="handleTouchCancel"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
-              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 70 : 8}}px"></div>
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
               <text
                 class="page-text"
                 style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
                 {{ currentPageText }}
               </text>
-              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 190 : 30}}px"></div>
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 100 : 30}}px"></div>
             </div>
           </scroll>
         </div>
@@ -107,7 +107,7 @@
         @touchcancel="handleTouchCancel"
         style="background-color: {{readerStyle.bgColor}}">
         <list-item type="topspace">
-          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 70 : 8}}px"></div>
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
         </list-item>
         <list-item
           type="prev"
@@ -136,7 +136,7 @@
             style="color: {{readerStyle.dimColor}}">
             {{ trueEndText }}
           </text>
-          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 190 : 30}}px"></div>
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 100 : 30}}px"></div>
         </list-item>
       </list>
 
@@ -153,8 +153,10 @@
         <text class="tip-line">中间上下滚动正文</text>
         <text class="tip-line">轻点左右边缘翻页</text>
         <text class="tip-line">长按屏幕打开目录</text>
-        <div class="tip-button" @click="closeReadTip">
-          <text>知道了</text>
+        <div
+          class="tip-button {{tipCountdown > 0 ? 'disabled' : ''}}"
+          @click="closeReadTip">
+          <text>{{ tipCountdown > 0 ? '知道了 (' + tipCountdown + 's)' : '知道了' }}</text>
         </div>
       </div>
     </div>
@@ -162,6 +164,37 @@
     <div if="{{pageTurning && !isLoading}}" class="page-turning-overlay">
       <div class="page-turning-dot">
         <vw-loading></vw-loading>
+      </div>
+    </div>
+
+    <div if="{{catalogOpen}}" class="cat-mask" @click="closeCatalog">
+      <div class="cat-drawer" @click="stopEvent">
+        <div class="cat-head" @click="catalogBack">
+          <text class="cat-back">‹</text>
+          <marquee class="cat-title">{{ catalogRangeTitle }}</marquee>
+        </div>
+        <div class="cat-input" @click="catalogInput">
+          <text class="cat-input-txt">输入章号跳转</text>
+        </div>
+        <list class="cat-list" scrollbar="true" if="{{catalogShowRanges}}">
+          <list-item
+            type="crange"
+            class="cat-row"
+            for="{{catalogRanges}}"
+            onclick="catalogSelectRange($idx)">
+            <text class="cat-range">{{ $item.label }}</text>
+          </list-item>
+        </list>
+        <list class="cat-list" scrollbar="true" if="{{!catalogShowRanges}}">
+          <list-item
+            type="cchap"
+            class="cat-row"
+            for="{{catalogChapters}}"
+            onclick="catalogSelectChapter($item.index)">
+            <marquee
+              class="cat-chap {{ $item.index === currentChapter ? 'active' : '' }}">{{ $item.title }}</marquee>
+          </list-item>
+        </list>
       </div>
     </div>
   </stack>
@@ -176,7 +209,7 @@
   import brightness from '@blueos.hardware.display.brightness'
   import { utf8Decode } from '../../utils/utf8.js'
 
-  const PAGE_BYTES = 3 * 1024
+  const PAGE_BYTES = 4 * 1024
   const PAGE_LOOKBACK_BYTES = 4
   const PAGE_EXTRA_BYTES = 12
   const PRELOAD_PAGES = 4
@@ -184,6 +217,8 @@
   const AUTO_TICK_MS = 80
   const PAGE_TURN_COOLDOWN_MS = 300
   const TRUE_FILL_AHEAD = 16
+  const TRUE_MAX_PARAS = 140
+  const TRUE_KEEP_BEHIND = 40
   const TRUE_SCROLL_CHUNK_BYTES = 1024
   const TRUE_SCROLL_RENDER_CHUNKS = 3
   const TRUE_SCROLL_FILL_CHUNKS = 4
@@ -426,6 +461,12 @@
       trueEndText: '',
       trueHasPrev: false,
       showReadTip: false,
+      tipCountdown: 5,
+      catalogOpen: false,
+      catalogShowRanges: true,
+      catalogRanges: [],
+      catalogChapters: [],
+      catalogRangeTitle: '目录',
 
       autoMode: false,
       pageMode: false,
@@ -494,22 +535,24 @@
       this.totalChapters = Number(this.chapterCount) || 0
       this.currentPageIndex = 0
       this.currentPageText = ''
+      // 立刻置加载态：<swiper> 的 if=!isLoading 会马上隐藏上一章、亮出加载圈，
+      // 不再“卡着上一章几秒”。切章设置没变，直接用内存里的设置加载目标章（省掉一次 storage 读，
+      // 那是切章比翻页多出来的等待）；设置真变了由随后的 onShow 重读兜底。
+      this.isLoading = true
       this.stopAutoMode()
       this.clearProgressTimer()
-      this.loadReaderSettings(() => {
-        this.loadChapterTitles()
-        if (this.entryType === 'continue') {
-          this.loadHistory(() => {
-            this.loadChapter(
-              this.currentChapter,
-              this.currentPageIndex,
-              this.pageModeSliceIndex
-            )
-          })
-        } else {
-          this.loadChapter(this.currentChapter, 0)
-        }
-      })
+      this.loadChapterTitles()
+      if (this.entryType === 'continue') {
+        this.loadHistory(() => {
+          this.loadChapter(
+            this.currentChapter,
+            this.currentPageIndex,
+            this.pageModeSliceIndex
+          )
+        })
+      } else {
+        this.loadChapter(this.currentChapter, 0)
+      }
     },
     onShow() {
       this._readerActive = true
@@ -569,6 +612,7 @@
       this.hideTurnSpinnerNow()
       this.stopClock()
       this.releaseKeepScreenOn()
+      this.clearTipTimer()
     },
     onDestroy() {
       this.flushProgress()
@@ -580,6 +624,15 @@
       this.hideTurnSpinnerNow()
       this.stopClock()
       this.releaseKeepScreenOn()
+      this.clearTipTimer()
+    },
+    onBackPress() {
+      // 目录抽屉打开时，返回键先收起抽屉，不退出阅读
+      if (this.catalogOpen) {
+        this.closeCatalog()
+        return true
+      }
+      return false
     },
     initRuntime() {
       if (this._autoTimer) clearInterval(this._autoTimer)
@@ -1529,9 +1582,10 @@
       }
       return out
     },
-    fillTrueList(loadId, minLen, onReady) {
-      // 连续小口读，直到 paragraphs.length >= minLen 或本章读尽。
-      // 保证有足够内容可滚动 → onscrollbottom 能再次触发；也化解“超长无换行行使列表不增长”的停滞。
+    fillTrueList(loadId, minTotal, onReady) {
+      // 连续小口读，直到"已读总段数(基址+长度) >= minTotal"或本章读尽。
+      // 用绝对总段数判断（不是 length）：读取端删头回收会减 length 但同步加 base，二者之和不变，
+      // 所以补读不会因回收减了 length 而误判"不够"、进而无止境地多读。
       // _trueFilling 锁封死"读间隙 onscrollbottom 再次触发导致两个 fill 并发"的窗口。
       this._trueFilling = true
       const step = () => {
@@ -1539,7 +1593,10 @@
           this._trueFilling = false
           return
         }
-        if (this.paragraphs.length >= minLen || this._trueChapterDone) {
+        if (
+          (this._trueBase || 0) + this.paragraphs.length >= minTotal ||
+          this._trueChapterDone
+        ) {
           this._trueFilling = false
           if (onReady) onReady()
           return
@@ -1551,6 +1608,7 @@
     startTrueList(chapter, startParaIdx) {
       // 真滚动进章/续读主入口（替代旧 showTrueScrollWindow）：清空段落→小口读第一块→定位到续读段
       this.paragraphs = []
+      this._trueBase = 0
       this.trueChapterEnded = false
       this.trueEndText = ''
       this.trueHasPrev = false
@@ -1643,6 +1701,7 @@
             this.paragraphs = this.paragraphs.concat(items)
           }
           this._trueByteCursor = cursor + PAGE_BYTES
+          this.trimTrueHead()
           if (isEOF || !hasBytes) {
             this._trueChapterDone = true
             // 本章读尽：末尾亮出"点此读下一章"标记（不自动翻章，防误触）
@@ -1687,7 +1746,11 @@
       if (!this.trueScrollBeta || this._trueBusy || this._trueFilling) return
       if (this._trueChapterDone) return
       const loadId = this._chapterLoadId
-      this.fillTrueList(loadId, this.paragraphs.length + TRUE_FILL_AHEAD, () => {})
+      this.fillTrueList(
+        loadId,
+        (this._trueBase || 0) + this.paragraphs.length + TRUE_FILL_AHEAD,
+        () => {}
+      )
     },
     goNextTrueChapter() {
       // 章尾"点此读下一章"标记的点击处理：只有明确点击才翻章（触底不再自动翻）
@@ -1712,23 +1775,49 @@
     handleTrueListScroll(evt) {
       // <list> 的 scrollindex 事件（onscrollindex）：回传可视范围首/末项下标，用首项近似当前可见段号
       if (!evt || !this.trueScrollBeta) return
-      // 章首"返回上一章"标记占列表第0项时，可视首项下标要减去偏移才是段号
-      // 顶部占位项(1) + 章首"上一章"标记(trueHasPrev)，可视首项下标减去它才是段号
+      // 顶部占位项(1) + 章首"上一章"标记(trueHasPrev)，可视首项下标减去它才是段在数组里的下标
       const pad = 1 + (this.trueHasPrev ? 1 : 0)
+      const base = this._trueBase || 0
       const first =
         typeof evt.first === 'number'
           ? evt.first
           : typeof evt.index === 'number'
             ? evt.index
-            : this.currentPageIndex + pad
-      const idx = Math.max(
+            : this.currentPageIndex - base + pad
+      const firstPara = Math.max(
         0,
         Math.min(first - pad, Math.max(0, this.paragraphs.length - 1))
       )
+      // 段号 = 基址 + 数组下标（删头回收后数组下标前移，基址补上差值，段号仍连续）
+      const idx = base + firstPara
       if (idx !== this.currentPageIndex) {
         this.currentPageIndex = idx
         this.saveProgressThrottled()
       }
+    },
+    trimTrueHead() {
+      // 读取端回收：每读完一块后调用（不受滚动事件时机/填充锁影响，才能真正压住段数）。
+      // 段落超上限 → 删掉可视区上方的旧段；段号=基址+下标（base+=drop、length-=drop，和不变，
+      // 进度与补读判断都不受影响），再 scrollTo(instant) 把可视位置瞬间补偿回来，不跳。
+      if (this.isLoading) return
+      if (this.paragraphs.length <= TRUE_MAX_PARAS) return
+      const base = this._trueBase || 0
+      const visFirst = (this.currentPageIndex || 0) - base
+      if (visFirst <= TRUE_KEEP_BEHIND) return
+      const drop = visFirst - TRUE_KEEP_BEHIND
+      if (drop <= 0) return
+      this._trueBase = base + drop
+      this.paragraphs = this.paragraphs.slice(drop)
+      const pad = 1 + (this.trueHasPrev ? 1 : 0)
+      const newIdx = TRUE_KEEP_BEHIND + pad
+      const loadId = this._chapterLoadId
+      setTimeout(() => {
+        if (!this.trueScrollBeta || this._chapterLoadId !== loadId) return
+        const el = this.$element && this.$element('trueList')
+        if (el && el.scrollTo) {
+          el.scrollTo({ index: newIdx, behavior: 'instant' })
+        }
+      }, 0)
     },
     makeTrueScrollChunk(chunk) {
       return {
@@ -2775,22 +2864,63 @@
     },
     showFirstReadTip() {
       storage.get({
-        key: 'reader_tip_unified_3kb_v1',
+        key: 'reader_tip_unified_3kb_v2',
         success: (data) => {
           if (!data) {
-            this.showReadTip = true
-            this.pauseAutoMode()
-            storage.set({ key: 'reader_tip_unified_3kb_v1', value: '1' })
+            this._pendingTip = true
+            this.tryShowPendingTip()
           }
         },
         fail: () => {
-          this.showReadTip = true
-          this.pauseAutoMode()
-          storage.set({ key: 'reader_tip_unified_3kb_v1', value: '1' })
+          this._pendingTip = true
+          this.tryShowPendingTip()
         },
       })
     },
+    // 等加载圆圈消失（isLoading=false）后再弹引导，避免和 loading 同时出现
+    tryShowPendingTip() {
+      if (!this._pendingTip) return
+      if (this.isLoading) {
+        if (this._tipWaitTimer) clearTimeout(this._tipWaitTimer)
+        this._tipWaitTimer = setTimeout(() => this.tryShowPendingTip(), 200)
+        return
+      }
+      this._pendingTip = false
+      if (this._tipWaitTimer) {
+        clearTimeout(this._tipWaitTimer)
+        this._tipWaitTimer = null
+      }
+      this.openReadTip()
+    },
+    openReadTip() {
+      this.showReadTip = true
+      this.tipCountdown = 5
+      this.pauseAutoMode()
+      this.startTipCountdown()
+      storage.set({ key: 'reader_tip_unified_3kb_v2', value: '1' })
+    },
+    startTipCountdown() {
+      this.clearTipTimer()
+      this._tipTimer = setInterval(() => {
+        const next = (this.tipCountdown || 0) - 1
+        this.tipCountdown = next > 0 ? next : 0
+        if (this.tipCountdown <= 0) this.clearTipTimer()
+      }, 1000)
+    },
+    clearTipTimer() {
+      if (this._tipTimer) {
+        clearInterval(this._tipTimer)
+        this._tipTimer = null
+      }
+      if (this._tipWaitTimer) {
+        clearTimeout(this._tipWaitTimer)
+        this._tipWaitTimer = null
+      }
+    },
     closeReadTip() {
+      // 倒计时未结束前不允许关闭，强制看完引导
+      if (this.tipCountdown > 0) return
+      this.clearTipTimer()
       this.showReadTip = false
       this.resumeAutoMode(700)
     },
@@ -2810,14 +2940,117 @@
     openCatalog() {
       this._readerTouching = false
       this.pauseAutoMode()
-      this._openingCatalog = true
       this.clearProgressTimer()
+      // 打开阅读页内的目录抽屉（不再跳独立目录页，避免页面切换黑屏）
+      this._catalogLoadId = (this._catalogLoadId || 0) + 1
+      this.catalogShowRanges = true
+      this.catalogChapters = []
+      this.catalogRanges = []
+      this.catalogRangeTitle = '目录'
+      this.catalogOpen = true
+      this.catalogPrepare()
+    },
+    catalogPrepare() {
+      const total = this.totalChapters || 0
+      if (total <= 0) {
+        prompt.showToast({ message: '暂无目录数据' })
+        return
+      }
+      if (total > 50) {
+        this.catalogGenerateRanges()
+        this.catalogShowRanges = true
+      } else {
+        this.catalogShowRanges = false
+        this.catalogRangeTitle = `1 ~ ${total} 章`
+        this.catalogLoadPageTitles(0, total)
+      }
+    },
+    catalogGenerateRanges() {
+      const total = this.totalChapters || 0
+      const list = []
+      const pageCount = Math.ceil(total / 50)
+      for (let i = 0; i < pageCount; i++) {
+        const start = i * 50 + 1
+        const end = Math.min((i + 1) * 50, total)
+        list.push({ label: `${start} ~ ${end} 章`, startIndex: i * 50 })
+      }
+      this.catalogRanges = list
+    },
+    catalogSelectRange(idx) {
+      let index = Number(idx) || 0
+      if (index < 0) index = 0
+      if (index >= this.catalogRanges.length) {
+        index = this.catalogRanges.length - 1
+      }
+      const range = this.catalogRanges[index]
+      if (!range) return
+      this.catalogRangeTitle = range.label
+      this.catalogShowRanges = false
+      const total = this.totalChapters || 0
+      const count = Math.min(50, total - range.startIndex)
+      this.catalogLoadPageTitles(range.startIndex, count)
+    },
+    catalogLoadPageTitles(start, count) {
+      const loadId = (this._catalogLoadId = (this._catalogLoadId || 0) + 1)
+      const pageNum = Math.floor(start / 50)
+      const list = []
+      for (let i = 0; i < count; i++) {
+        list.push({ title: `第 ${start + i + 1} 章`, index: start + i })
+      }
+      this.catalogChapters = list
+      const uri = `internal://files/catalog_titles_${this.bookId}_${pageNum}.json`
+      file.readText({
+        uri: uri,
+        success: (data) => {
+          if (loadId !== this._catalogLoadId) return
+          try {
+            const titles = JSON.parse(data.text)
+            if (Array.isArray(titles)) {
+              for (let i = 0; i < titles.length && i < list.length; i++) {
+                if (titles[i]) list[i].title = titles[i]
+              }
+              this.catalogChapters = list.slice()
+            }
+          } catch (e) {}
+        },
+        fail: () => {},
+      })
+    },
+    catalogSelectChapter(index) {
+      const target = Math.max(0, Number(index) || 0)
+      this.closeCatalog()
+      // 原地换章：不切页面、无黑屏。选章要从章首开始 → 清残留滚动位置 + rebuildScrollBody=true 强制回顶
+      this.entryType = 'catalog'
+      this.currentPageIndex = 0
+      this.resumeScrollTop = 0
+      this.loadChapter(target, 0, 0, true)
+    },
+    catalogBack() {
+      if (!this.catalogShowRanges && (this.totalChapters || 0) > 50) {
+        // 章节列表 → 退回分段列表
+        this._catalogLoadId = (this._catalogLoadId || 0) + 1
+        this.catalogShowRanges = true
+        this.catalogChapters = []
+      } else {
+        this.closeCatalog()
+      }
+    },
+    closeCatalog() {
+      this.catalogOpen = false
+      this._catalogLoadId = (this._catalogLoadId || 0) + 1
+      this.resumeAutoMode(600)
+    },
+    catalogInput() {
+      // 输入章号跳转：复用独立输入页（低频，可接受切页面）
+      this.closeCatalog()
       router.push({
-        uri: '/pages/Catalog',
+        uri: 'pages/inputNum',
         params: {
+          pageTitle: '跳转章节',
           bookId: this.bookId,
           bookName: this.bookName,
-          currentIndex: this.currentChapter,
+          chapterCount: this.totalChapters,
+          entryType: 'catalog',
         },
       })
     },
@@ -2992,8 +3225,8 @@
     padding-right: 28px;
   }
   .page-body.round {
-    padding-left: 76px;
-    padding-right: 76px;
+    padding-left: 96px;
+    padding-right: 96px;
   }
   .tail-pad {
     width: 100%;
@@ -3011,8 +3244,8 @@
     padding-right: 28px;
   }
   .true-para.round {
-    padding-left: 76px;
-    padding-right: 76px;
+    padding-left: 96px;
+    padding-right: 96px;
   }
   .true-prev-item {
     width: 100%;
@@ -3070,6 +3303,120 @@
     background-color: #3a3a3c;
     justify-content: center;
     align-items: center;
+  }
+  .tip-button.disabled {
+    opacity: 0.45;
+  }
+  @keyframes catFadeIn {
+    0% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes catSlideUp {
+    0% {
+      transform: translateY(100%);
+    }
+    100% {
+      transform: translateY(0);
+    }
+  }
+  .cat-mask {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    flex-direction: column;
+    justify-content: flex-end;
+    animation-name: catFadeIn;
+    animation-duration: 200ms;
+    animation-timing-function: ease-out;
+  }
+  .cat-drawer {
+    width: 100%;
+    height: 100%;
+    flex-direction: column;
+    align-items: center;
+    background-color: #141416;
+    padding-top: 6px;
+    animation-name: catFadeIn;
+    animation-duration: 180ms;
+    animation-timing-function: ease-out;
+    @media screen and (device: watch-round) {
+      padding-top: 38px;
+    }
+  }
+  .cat-handle {
+    width: 56px;
+    height: 6px;
+    border-radius: 3px;
+    background-color: #555555;
+    margin-top: 10px;
+    margin-bottom: 4px;
+  }
+  .cat-head {
+    width: 100%;
+    height: 60px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+  }
+  .cat-back {
+    color: #ffffff;
+    font-size: 44px;
+    margin-right: 10px;
+  }
+  .cat-title {
+    color: #ffffff;
+    font-size: 30px;
+    font-weight: bold;
+    width: 260px;
+    text-align: center;
+  }
+  .cat-input {
+    width: 82%;
+    height: 58px;
+    justify-content: center;
+    align-items: center;
+    background-color: #262626;
+    border-radius: 29px;
+    margin-bottom: 8px;
+  }
+  .cat-input-txt {
+    color: #9fa2a7;
+    font-size: 26px;
+  }
+  .cat-list {
+    width: 100%;
+    flex: 1;
+  }
+  .cat-row {
+    width: 100%;
+    padding: 0 24px;
+    @media screen and (device: watch-round) {
+      padding: 0 44px;
+    }
+  }
+  .cat-range {
+    width: 100%;
+    color: #ffffff;
+    font-size: 28px;
+    line-height: 84px;
+    height: 84px;
+    text-align: center;
+  }
+  .cat-chap {
+    width: 100%;
+    color: #d8d8d8;
+    font-size: 26px;
+    line-height: 82px;
+    height: 82px;
+  }
+  .cat-chap.active {
+    color: #3399ff;
+    font-weight: bold;
   }
   .tip-button text {
     color: #ffffff;
