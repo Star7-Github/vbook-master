@@ -30,7 +30,7 @@
           <scroll
             if="{{readerBodyVisible && activeScrollSlot == 0}}"
             id="pageScrollA"
-            class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+            class="page-scroll"
             scroll-y="true"
             bounces="false"
             touch-focusable="true"
@@ -44,7 +44,7 @@
             @touchend="handleTouchEnd"
             @touchcancel="handleTouchCancel"
             style="background-color: {{readerStyle.bgColor}}">
-            <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+            <div class="page-body">
               <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
               <text
                 class="page-text"
@@ -58,7 +58,7 @@
           <scroll
             if="{{readerBodyVisible && activeScrollSlot == 1}}"
             id="pageScrollB"
-            class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+            class="page-scroll"
             scroll-y="true"
             bounces="false"
             touch-focusable="true"
@@ -72,7 +72,7 @@
             @touchend="handleTouchEnd"
             @touchcancel="handleTouchCancel"
             style="background-color: {{readerStyle.bgColor}}">
-            <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+            <div class="page-body">
               <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
               <text
                 class="page-text"
@@ -84,7 +84,7 @@
           </scroll>
         </div>
         <div class="swipe-pane side-pane" style="background-color: {{readerStyle.bgColor}}">
-          <div class="page-body {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}">
+          <div class="page-body">
             <text
               class="page-text"
               style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
@@ -97,8 +97,11 @@
       <list
         if="{{!isLoading && trueScrollBeta}}"
         id="trueList"
-        class="page-scroll {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+        class="page-scroll"
+        cacheable="true"
+        cacheFormat="rgb565"
         scrollbar="false"
+        bounces="false"
         onscrollbottom="handleTrueListBottom"
         onscrollindex="handleTrueListScroll"
         onlongpress="handleLongPress"
@@ -120,7 +123,9 @@
         </list-item>
         <list-item
           type="para"
-          class="true-para {{$device.deviceType == 'watch-round' ? 'round' : 'square'}}"
+          class="true-para"
+          cacheable="true"
+          cacheFormat="rgb565"
           for="{{paragraphs}}"
           tid="tid">
           <text
@@ -169,12 +174,18 @@
 
     <div if="{{catalogOpen}}" class="cat-mask" @click="closeCatalog">
       <div class="cat-drawer" @click="stopEvent">
-        <div class="cat-head" @click="catalogBack">
-          <text class="cat-back">‹</text>
-          <marquee class="cat-title">{{ catalogRangeTitle }}</marquee>
-        </div>
-        <div class="cat-input" @click="catalogInput">
-          <text class="cat-input-txt">输入章号跳转</text>
+        <div class="cat-head">
+          <div class="cat-head-action" @click="catalogBack">
+            <vw-icon icon="arrow-left" [size]="sm"></vw-icon>
+          </div>
+          <div class="cat-title-wrap">
+            <marquee class="cat-title">{{ catalogRangeTitle }}</marquee>
+          </div>
+          <div class="cat-head-action" @click="catalogInput">
+            <div class="cat-jump-button">
+              <text class="cat-jump">跳转</text>
+            </div>
+          </div>
         </div>
         <list class="cat-list" scrollbar="true" if="{{catalogShowRanges}}">
           <list-item
@@ -216,9 +227,11 @@
   const PRELOAD_IMMEDIATE_PAGES = 2
   const AUTO_TICK_MS = 80
   const PAGE_TURN_COOLDOWN_MS = 300
+  const TRUE_TEXT_BLOCK_UNITS = 96
   const TRUE_FILL_AHEAD = 16
-  const TRUE_MAX_PARAS = 140
-  const TRUE_KEEP_BEHIND = 40
+  const TRUE_PREFETCH_REMAINING = 6
+  const TRUE_MAX_PARAS = 48
+  const TRUE_KEEP_BEHIND = 12
   const TRUE_SCROLL_CHUNK_BYTES = 1024
   const TRUE_SCROLL_RENDER_CHUNKS = 3
   const TRUE_SCROLL_FILL_CHUNKS = 4
@@ -1570,15 +1583,48 @@
       const dirPath = `internal://files/book_data_${this.bookId}`
       return `${dirPath}/${chapter}.txt`
     },
+    splitTrueLine(text) {
+      const source = String(text || '').trim()
+      if (!source) return []
+      const out = []
+      let start = 0
+      while (start < source.length) {
+        let end = start
+        let units = 0
+        let punctuationEnd = -1
+        while (end < source.length && units < TRUE_TEXT_BLOCK_UNITS) {
+          const code = source.charCodeAt(end)
+          units += code > 255 ? 1 : 0.55
+          end += 1
+          if ('。！？；：!?;'.indexOf(source.charAt(end - 1)) >= 0) {
+            punctuationEnd = end
+          }
+        }
+        if (
+          end < source.length &&
+          punctuationEnd > start + Math.floor(TRUE_TEXT_BLOCK_UNITS * 0.55)
+        ) {
+          end = punctuationEnd
+        }
+        const part = source.slice(start, end).trim()
+        if (part) out.push((out.length === 0 ? '　　' : '') + part)
+        start = end
+        while (start < source.length && /\s/.test(source.charAt(start))) {
+          start += 1
+        }
+      }
+      return out
+    },
     splitTrueParagraphs(text) {
-      // 真滚动专用轻量拆段：按源换行拆、去空行、段首加全角缩进。
-      // 不走 normalizeNovelText 的跨行合并/重排（那会在每块 3KB 边界把段落拦腰拆开）
+      // 按源换行拆段，再把超长段切成接近一屏的渲染块，避免单个列表项生成超高缓存层。
       if (!text) return []
       const out = []
       const lines = String(text).replace(/\r/g, '').split('\n')
       for (let i = 0; i < lines.length; i++) {
         const t = lines[i].trim()
-        if (t) out.push('　　' + t)
+        if (!t) continue
+        const blocks = this.splitTrueLine(t)
+        for (let j = 0; j < blocks.length; j++) out.push(blocks[j])
       }
       return out
     },
@@ -1622,20 +1668,25 @@
       this._filePath = this.getTrueChapterPath(this.currentChapter)
       this.updateTitle(this.currentChapter)
       const target = Math.max(0, Number(startParaIdx) || 0)
+      this._trueResumeTarget = target
       const loadId = this._chapterLoadId
       // 读到"续读段 + 一屏余量"或章末，保证进章后可滚动（否则短内容 onscrollbottom 不触发会卡）
       this.fillTrueList(loadId, target + TRUE_FILL_AHEAD, () => {
         if (this._chapterLoadId !== loadId) return
+        const base = this._trueBase || 0
         this.currentPageIndex = Math.min(
           target,
-          Math.max(0, this.paragraphs.length - 1)
+          Math.max(base, base + this.paragraphs.length - 1)
         )
+        this._trueResumeTarget = null
         this.isLoading = false
         this.entryType = ''
         // 章首若有"返回上一章"标记(它是列表第0项)，段号需 +1 才是列表下标
         // 列表下标 = 段号 + 顶部占位项(1) + 章首"上一章"标记(trueHasPrev)
         const idx =
-          this.currentPageIndex + 1 + (this.trueHasPrev ? 1 : 0)
+          Math.max(0, this.currentPageIndex - base) +
+          1 +
+          (this.trueHasPrev ? 1 : 0)
         setTimeout(() => {
           if (this._chapterLoadId !== loadId) return
           const el = this.$element && this.$element('trueList')
@@ -1646,8 +1697,7 @@
       })
     },
     readTrueSlice(loadId, done) {
-      // 从 _trueByteCursor 顺序读约 3KB→UTF-8 安全解码→拼上块半截段→按源换行拆段→concat 到尾部。
-      // 只追加、永不删头、无像素补偿（这是旧真滚动“连跳章”的根因，已彻底移除）
+      // 从 _trueByteCursor 顺序读取→UTF-8 安全解码→拼上块半截段→按源换行拆段→追加到尾部。
       if (this._trueBusy || this._trueChapterDone) {
         if (done) done()
         return
@@ -1670,10 +1720,11 @@
           const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
           const hasBytes = bytes.length > localStart
           const rawText = hasBytes
-            ? decodeFixedBytes(bytes, localStart, PAGE_BYTES)
+            ? decodeFixedBytes(bytes, localStart, TRUE_SCROLL_CHUNK_BYTES)
             : ''
           const isEOF = !(
-            bytes.length >= readLength || bytes.length > localStart + PAGE_BYTES
+            bytes.length >= readLength ||
+            bytes.length > localStart + TRUE_SCROLL_CHUNK_BYTES
           )
           const full = (this._trueTailBuffer || '') + rawText
           let head, tail
@@ -1698,9 +1749,9 @@
               this._trueParaSeq = (this._trueParaSeq || 0) + 1
               items.push({ text: segs[i], tid: this._trueParaSeq })
             }
-            this.paragraphs = this.paragraphs.concat(items)
+            this.paragraphs.push.apply(this.paragraphs, items)
           }
-          this._trueByteCursor = cursor + PAGE_BYTES
+          this._trueByteCursor = cursor + TRUE_SCROLL_CHUNK_BYTES
           this.trimTrueHead()
           if (isEOF || !hasBytes) {
             this._trueChapterDone = true
@@ -1788,26 +1839,50 @@
         0,
         Math.min(first - pad, Math.max(0, this.paragraphs.length - 1))
       )
+      const last =
+        typeof evt.last === 'number' ? evt.last : first
+      const lastPara = Math.max(
+        0,
+        Math.min(last - pad, Math.max(0, this.paragraphs.length - 1))
+      )
       // 段号 = 基址 + 数组下标（删头回收后数组下标前移，基址补上差值，段号仍连续）
       const idx = base + firstPara
       if (idx !== this.currentPageIndex) {
         this.currentPageIndex = idx
         this.saveProgressThrottled()
       }
+      if (
+        !this._trueChapterDone &&
+        !this._trueBusy &&
+        !this._trueFilling &&
+        lastPara >= this.paragraphs.length - 1 - TRUE_PREFETCH_REMAINING
+      ) {
+        const loadId = this._chapterLoadId
+        this.fillTrueList(
+          loadId,
+          base + this.paragraphs.length + TRUE_FILL_AHEAD,
+          () => {}
+        )
+      }
     },
     trimTrueHead() {
-      // 读取端回收：每读完一块后调用（不受滚动事件时机/填充锁影响，才能真正压住段数）。
-      // 段落超上限 → 删掉可视区上方的旧段；段号=基址+下标（base+=drop、length-=drop，和不变，
-      // 进度与补读判断都不受影响），再 scrollTo(instant) 把可视位置瞬间补偿回来，不跳。
-      if (this.isLoading) return
+      // 读取端回收：续读加载期间也只保留目标附近的内容，避免先把整章段落都交给视图层。
       if (this.paragraphs.length <= TRUE_MAX_PARAS) return
       const base = this._trueBase || 0
-      const visFirst = (this.currentPageIndex || 0) - base
+      const focus = this.isLoading
+        ? Math.max(base, Number(this._trueResumeTarget) || 0)
+        : this.currentPageIndex || 0
+      const visFirst = focus - base
       if (visFirst <= TRUE_KEEP_BEHIND) return
-      const drop = visFirst - TRUE_KEEP_BEHIND
+      const availableDrop = Math.max(
+        0,
+        this.paragraphs.length - TRUE_KEEP_BEHIND
+      )
+      const drop = Math.min(visFirst - TRUE_KEEP_BEHIND, availableDrop)
       if (drop <= 0) return
       this._trueBase = base + drop
       this.paragraphs = this.paragraphs.slice(drop)
+      if (this.isLoading) return
       const pad = 1 + (this.trueHasPrev ? 1 : 0)
       const newIdx = TRUE_KEEP_BEHIND + pad
       const loadId = this._chapterLoadId
@@ -2422,7 +2497,7 @@
     },
     estimateContentWidth() {
       const isRound = this.$device && this.$device.deviceType === 'watch-round'
-      return isRound ? 314 : 410
+      return isRound ? 342 : 434
     },
     estimateTextHeight(text) {
       const fz = parseInt(this.readerStyle.fontSize) || 32
@@ -2838,8 +2913,7 @@
 
       this._readerTouching = false
       if (this.trueScrollBeta) {
-        this.ensureTrueScrollAhead(false)
-        if (this._lastScrollY < 40) this.ensureTrueScrollBehind(false)
+        this.saveProgressThrottled()
       } else if (isTap && this._touchX <= edge) {
         changedPage = true
         this.triggerManualTurn(() => this.prevPage())
@@ -2849,17 +2923,11 @@
       }
 
       if (!changedPage) {
-        if (this.trueScrollBeta) {
-          this.trimTrueScrollWindow(true)
-        }
         this.resumeAutoMode(600)
       }
     },
     handleTouchCancel() {
       this._readerTouching = false
-      if (this.trueScrollBeta) {
-        this.trimTrueScrollWindow(true)
-      }
       this.resumeAutoMode(600)
     },
     showFirstReadTip() {
@@ -3217,35 +3285,24 @@
   .page-body {
     width: 100%;
     flex-direction: column;
+    align-items: center;
     padding-top: 8px;
     padding-bottom: 24px;
-  }
-  .page-body.square {
-    padding-left: 28px;
-    padding-right: 28px;
-  }
-  .page-body.round {
-    padding-left: 96px;
-    padding-right: 96px;
   }
   .tail-pad {
     width: 100%;
   }
   .page-text {
-    width: 100%;
+    width: 434px;
     text-overflow: clip;
+    @media screen and (device: watch-round) {
+      width: 342px;
+    }
   }
   .true-para {
     width: 100%;
     flex-direction: column;
-  }
-  .true-para.square {
-    padding-left: 28px;
-    padding-right: 28px;
-  }
-  .true-para.round {
-    padding-left: 96px;
-    padding-right: 96px;
+    align-items: center;
   }
   .true-prev-item {
     width: 100%;
@@ -3340,12 +3397,12 @@
     flex-direction: column;
     align-items: center;
     background-color: #141416;
-    padding-top: 6px;
+    padding-top: 18px;
     animation-name: catFadeIn;
     animation-duration: 180ms;
     animation-timing-function: ease-out;
     @media screen and (device: watch-round) {
-      padding-top: 38px;
+      padding-top: 46px;
     }
   }
   .cat-handle {
@@ -3357,36 +3414,58 @@
     margin-bottom: 4px;
   }
   .cat-head {
-    width: 100%;
-    height: 60px;
+    width: 434px;
+    height: 80px;
     flex-direction: row;
     align-items: center;
     justify-content: center;
+    @media screen and (device: watch-round) {
+      width: 342px;
+    }
   }
-  .cat-back {
-    color: #ffffff;
-    font-size: 44px;
-    margin-right: 10px;
-  }
-  .cat-title {
-    color: #ffffff;
-    font-size: 30px;
-    font-weight: bold;
-    width: 260px;
-    text-align: center;
-  }
-  .cat-input {
-    width: 82%;
-    height: 58px;
+  .cat-head-action {
+    width: 96px;
+    height: 100%;
     justify-content: center;
     align-items: center;
-    background-color: #262626;
-    border-radius: 29px;
-    margin-bottom: 8px;
+    @media screen and (device: watch-round) {
+      width: 76px;
+    }
   }
-  .cat-input-txt {
-    color: #9fa2a7;
+  .cat-title-wrap {
+    width: 242px;
+    height: 100%;
+    justify-content: center;
+    align-items: center;
+    @media screen and (device: watch-round) {
+      width: 190px;
+    }
+  }
+  .cat-title {
+    width: 100%;
+    color: #ffffff;
+    font-size: 40px;
+    font-weight: bold;
+    text-align: center;
+  }
+  .cat-jump-button {
+    width: 76px;
+    height: 52px;
+    border-radius: 26px;
+    background-color: #262626;
+    justify-content: center;
+    align-items: center;
+    @media screen and (device: watch-round) {
+      width: 68px;
+      height: 48px;
+      border-radius: 24px;
+    }
+  }
+  .cat-jump {
+    color: #ffffff;
     font-size: 26px;
+    font-weight: bold;
+    text-align: center;
   }
   .cat-list {
     width: 100%;

@@ -18,6 +18,11 @@
           <text>{{ num }}</text>
         </div>
       </div>
+      <div class="grid" @click="del">
+        <div class="btn">
+          <text>退格</text>
+        </div>
+      </div>
       <div class="grid" @click="input(0)">
         <div class="btn">
           <text>0</text>
@@ -26,11 +31,6 @@
       <div class="grid" @click="ok">
         <div class="btn">
           <text>确定</text>
-        </div>
-      </div>
-      <div class="grid" @click="del">
-        <div class="btn">
-          <text>退格</text>
         </div>
       </div>
     </div>

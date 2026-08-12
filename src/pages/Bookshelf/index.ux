@@ -198,7 +198,7 @@
         this.deleteTargetItem = null
       }, 250)
     },
-    executeDelete() {
+    async executeDelete() {
       if (!this.deleteTargetItem || this.isDeleting) return
       
       const item = this.deleteTargetItem
@@ -211,40 +211,42 @@
       
       this.isDeleting = true
 
-      // 1. 清理可能的下载任务
-      if (this.$app && this.$app.$def && this.$app.$def.clearTask) {
-        this.$app.$def.clearTask(item.id)
-      }
-
-      // 2. 删除元数据文件
       const metaUri = item._uri || `internal://files/book_${item.id}.json`
-      file.delete({
-        uri: metaUri,
-        success: () => console.log('Meta deleted'),
-        fail: (data, code) => console.log(`Meta delete fail: ${code}`),
-      })
-
-      // 3. 删除书籍内容目录
-      if (item.id) {
-        const dir = `internal://files/book_data_${item.id}`
-        file.rmdir({
-          uri: dir,
-          recursive: true,
-          success: () => console.log('Content folder deleted'),
-          fail: (data, code) => console.log(`Content folder delete fail: ${code}`),
-        })
+      let deleted = false
+      try {
+        if (
+          this.$app &&
+          this.$app.$def &&
+          this.$app.$def.deleteBookData
+        ) {
+          deleted = await this.$app.$def.deleteBookData(item.id, metaUri)
+        } else {
+          if (this.$app && this.$app.$def && this.$app.$def.clearTask) {
+            this.$app.$def.clearTask(item.id)
+          }
+          await new Promise((resolve) => {
+            file.delete({ uri: metaUri, complete: () => resolve() })
+          })
+          await new Promise((resolve) => {
+            file.rmdir({
+              uri: `internal://files/book_data_${item.id}`,
+              recursive: true,
+              complete: () => resolve(),
+            })
+          })
+          deleted = true
+        }
+      } catch (e) {
+        console.log(`Delete book data failed: ${e}`)
       }
 
-      // 4. 先在 UI 层面移除这部分，避免再次刷新时的突兀
-      this.bookList = this.bookList.filter((b) => b.id !== item.id)
-
-      // 延迟给大目录文件系统时间处理，然后关闭 loading
-      if (this.deleteCb) clearTimeout(this.deleteCb)
-      this.deleteCb = setTimeout(() => {
-        this.isDeleting = false
+      this.isDeleting = false
+      if (deleted) {
+        this.bookList = this.bookList.filter((b) => b.id !== item.id)
         this.showAppleToast('删除成功')
-        // 不需要全量 refreshBooks，在 UI 上已经移除了
-      }, 1500)
+      } else {
+        this.showAppleToast('删除失败，请重试')
+      }
     },
     showAppleToast(msg) {
       if (this.toastCb) clearTimeout(this.toastCb)

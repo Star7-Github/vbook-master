@@ -1,20 +1,8 @@
 import network from '@blueos.network.fetch'
-import app from '@blueos.app.context'
 
-export const ORBITV_BASE_URL = 'http://127.0.0.1:23101/bridge/v1'
+export const ORBITV_BASE_URL = 'http://127.0.0.1:23101'
 
 const DEFAULT_TIMEOUT = 15000
-let cachedAppId = ''
-
-export function getOrbitVAppId() {
-  if (cachedAppId) return cachedAppId
-  const appInfo = app.getInfo()
-  cachedAppId = appInfo && appInfo.packageName
-  if (!cachedAppId) {
-    throw new Error('无法读取当前 BlueOS 应用包名')
-  }
-  return cachedAppId
-}
 
 function wait(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
@@ -98,10 +86,7 @@ export function novelUrl(route, query) {
       parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
     }
   })
-  const appBaseUrl = `${ORBITV_BASE_URL}/apps/${encodeURIComponent(
-    getOrbitVAppId()
-  )}`
-  return `${appBaseUrl}${route}${parts.length ? `?${parts.join('&')}` : ''}`
+  return `${ORBITV_BASE_URL}${route}${parts.length ? `?${parts.join('&')}` : ''}`
 }
 
 export function fetchNovel(route, options) {

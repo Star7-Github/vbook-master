@@ -53,8 +53,8 @@
     <list-item type="li" class="itemWrapper">
       <div class="setting-item">
         <div class="label-des">
-          <text class="label">真滚动 beta</text>
-          <text class="des">{{ trueScrollBeta ? '实验开启' : '关闭' }}</text>
+          <text class="label">连续阅读</text>
+          <text class="des">{{ trueScrollBeta ? '上下连续滚动' : '关闭' }}</text>
         </div>
         <switch checked="{{ trueScrollBeta }}" @change="changeTrueScrollBeta"></switch>
       </div>
@@ -182,21 +182,6 @@
       <div style="height: 50px"></div>
     </list-item>
   </list>
-  <div if="{{showTrueScrollConfirm}}" class="confirm-mask" @click="cancelTrueScrollBeta">
-    <div class="confirm-panel" @click="stopEvent">
-      <text class="confirm-title">真滚动 beta</text>
-      <text class="confirm-text">该功能为测试功能，会连续加载并删除已读缓存，有一定概率死机。</text>
-      <text class="confirm-text">确定要开启吗？</text>
-      <div class="confirm-actions">
-        <div class="confirm-btn secondary" @click="cancelTrueScrollBeta">
-          <text>取消</text>
-        </div>
-        <div class="confirm-btn primary" @click="confirmTrueScrollBeta">
-          <text>开启</text>
-        </div>
-      </div>
-    </div>
-  </div>
   </stack>
 </template>
 
@@ -213,7 +198,6 @@
       autoMode: false,
       pageMode: false,
       trueScrollBeta: false,
-      showTrueScrollConfirm: false,
       keepScreenOn: false,
       autoScrollSpeed: 8,
       autoPageDelayMs: 3000,
@@ -314,34 +298,14 @@
       this.pageMode = !!(evt && evt.checked)
       if (this.pageMode) {
         this.trueScrollBeta = false
-        this.showTrueScrollConfirm = false
       }
       this.saveSettings()
     },
     changeTrueScrollBeta(evt) {
       const checked = !!(evt && evt.checked)
-      if (checked) {
-        this.trueScrollBeta = false
-        this.showTrueScrollConfirm = true
-        return
-      }
-      this.trueScrollBeta = false
-      this.showTrueScrollConfirm = false
+      this.trueScrollBeta = checked
+      if (checked) this.pageMode = false
       this.saveSettings()
-    },
-    confirmTrueScrollBeta() {
-      this.trueScrollBeta = true
-      this.pageMode = false
-      this.showTrueScrollConfirm = false
-      this.saveSettings()
-    },
-    cancelTrueScrollBeta() {
-      this.trueScrollBeta = false
-      this.showTrueScrollConfirm = false
-      this.saveSettings()
-    },
-    stopEvent(e) {
-      if (e && e.stopPropagation) e.stopPropagation()
     },
     changeKeepScreenOn(evt) {
       this.keepScreenOn = !!(evt && evt.checked)
@@ -516,58 +480,6 @@
     color: #808080;
     font-size: 24px;
   }
-  .confirm-mask {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    background-color: rgba(0, 0, 0, 0.68);
-    justify-content: center;
-    align-items: center;
-  }
-  .confirm-panel {
-    width: 360px;
-    flex-direction: column;
-    align-items: center;
-    background-color: #242424;
-    border-radius: 28px;
-    padding: 28px 24px 24px 24px;
-  }
-  .confirm-title {
-    color: #ffffff;
-    font-size: 32px;
-    font-weight: bold;
-    margin-bottom: 14px;
-  }
-  .confirm-text {
-    width: 100%;
-    color: #d8d8d8;
-    font-size: 25px;
-    line-height: 36px;
-    text-align: center;
-  }
-  .confirm-actions {
-    width: 100%;
-    justify-content: space-between;
-    margin-top: 22px;
-  }
-  .confirm-btn {
-    width: 145px;
-    height: 54px;
-    border-radius: 27px;
-    justify-content: center;
-    align-items: center;
-    text {
-      color: #ffffff;
-      font-size: 26px;
-    }
-  }
-  .confirm-btn.secondary {
-    background-color: #3a3a3c;
-  }
-  .confirm-btn.primary {
-    background-color: #256dff;
-  }
-
   @media screen and (device: watch-round) {
     .previewWrapper {
       padding: 0 40px;
@@ -583,12 +495,6 @@
       .setting-item-column {
         margin-bottom: 10px;
       }
-    }
-    .confirm-panel {
-      width: 330px;
-    }
-    .confirm-btn {
-      width: 132px;
     }
   }
 </style>
