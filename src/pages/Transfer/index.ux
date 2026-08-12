@@ -4,7 +4,7 @@
       <div class="vwTitleWrapper">
         <div class="vwTitle">
           <vw-icon icon="arrow-left" [size]="sm"></vw-icon>
-          <text>传书到表</text>
+          <text>OrbitV 传书</text>
         </div>
       </div>
     </list-item>
@@ -12,15 +12,27 @@
       <div class="wrapper loading">
         <vw-loading></vw-loading>
         <div class="wrapper">
-          <text>正在加载...</text>
+          <text>正在连接 OrbitV...</text>
         </div>
       </div>
     </list-item>
-    <list-item if="{{!isLoading && bookList.length === 0}}" type="li">
-      <div class="wrapper empty">
-        <vw-icon icon="delete"></vw-icon>
-        <div class="wrapper">
-          <text>暂无在线书籍</text>
+    <list-item if="{{!isLoading && loadErrorTitle}}" type="li">
+      <div class="state-card">
+        <text class="state-title">{{ loadErrorTitle }}</text>
+        <text class="state-message">{{ loadErrorMessage }}</text>
+        <div class="retry-btn" @click="fetchBookList">
+          <text>重新连接</text>
+        </div>
+      </div>
+    </list-item>
+    <list-item
+      if="{{!isLoading && !loadErrorTitle && bookList.length === 0}}"
+      type="li">
+      <div class="state-card">
+        <text class="state-title">手机端暂无小说</text>
+        <text class="state-message">请在 OrbitV 的小说管理页面导入 TXT 文件</text>
+        <div class="retry-btn" @click="fetchBookList">
+          <text>刷新书单</text>
         </div>
       </div>
     </list-item>
@@ -59,7 +71,7 @@
     </list-item>
     <list-item if="{{!isLoading && bookList.length > 0}}" type="li">
       <div class="vwSubTitle">
-        <text>在线书籍</text>
+        <text>手机端书籍</text>
       </div>
     </list-item>
     <list-item type="li" class="bookItemWrapper" for="{{bookList}}" tid="id">
@@ -93,10 +105,12 @@
 
 <script>
   import router from '@blueos.app.appmanager.router'
-  import network from '@blueos.network.fetch'
-  import sysFetch from '@system.fetch'
   import file from '@blueos.storage.file'
   import prompt from '@blueos.window.prompt'
+  import {
+    fetchNovel,
+    getOrbitVErrorMessage,
+  } from '../../utils/orbitv.js'
 
   export default {
     data: {
@@ -108,20 +122,24 @@
       curBookAuthor: '',
       monitorId: '',
       phaseText: '下载列表',
+      loadErrorTitle: '',
+      loadErrorMessage: '',
     },
     onDestroy() {
-      if (this.timerId) clearTimeout(this.timerId)
-      if (this.intervalId) clearInterval(this.intervalId)
+      this._active = false
+      this._loadSeq = (this._loadSeq || 0) + 1
       if (this.pollTimer) clearInterval(this.pollTimer)
+      if (this.finishTimer) clearTimeout(this.finishTimer)
     },
     onInit() {
-      this.timerId = null
-      this.intervalId = null
       this.pollTimer = null
+      this.finishTimer = null
       this.fakeProgress = 0
-      this.fetchBookList()
+      this._active = false
+      this._loadSeq = 0
     },
     onShow() {
+      this._active = true
       // 每次进入页面都刷新书单，更新"已下载"状态
       this.fetchBookList()
 
@@ -131,12 +149,22 @@
         if (runningTask) {
           this.isDownloading = true
           this.curBookName = runningTask.name || ''
-          this.curBookAuthor = '本地导入'
+          this.curBookAuthor = '手机端导入'
           this.monitorId = runningTask.id
           this.downloadProgress = runningTask.progress || 0
           this.startPolling()
+        } else {
+          this.isDownloading = false
+          this.monitorId = ''
+          this.phaseText = '下载列表'
         }
       }
+    },
+    onHide() {
+      this._active = false
+      this._loadSeq = (this._loadSeq || 0) + 1
+      if (this.pollTimer) clearInterval(this.pollTimer)
+      if (this.finishTimer) clearTimeout(this.finishTimer)
     },
     startDownload(book) {
       if (this.isDownloading) {
@@ -190,21 +218,25 @@
           }
 
           if (task.status !== 'running') {
+            clearInterval(this.pollTimer)
+            this.pollTimer = null
             if (task.status === 'done') {
               this.downloadProgress = 100
               this.phaseText = '下载完成'
               prompt.showToast({ message: '下载完成' })
             } else {
-              prompt.showToast({ message: '下载出错' })
+              prompt.showToast({
+                message: task.errorMessage || 'OrbitV 传输失败，请稍后继续',
+              })
             }
 
-            setTimeout(() => {
+            this.finishTimer = setTimeout(() => {
+              this.finishTimer = null
               this.isDownloading = false
               this.monitorId = ''
               this.phaseText = '下载列表'
               this.fakeProgress = 0
-              clearInterval(this.pollTimer)
-              this.fetchBookList()
+              if (this._active) this.fetchBookList()
             }, 1500)
           }
         }
@@ -213,71 +245,58 @@
     goBack() {
       router.back()
     },
-    getFetch() {
-      // 优先尝试 system.fetch
-      if (sysFetch && typeof sysFetch.fetch === 'function') {
-        return (options) => sysFetch.fetch(options)
-      }
-
-      // 尝试 blueos network
-      if (typeof network === 'function') return network
-      if (network && typeof network.fetch === 'function') {
-        return (options) => network.fetch(options)
-      }
-
-      return null
-    },
     async fetchBookList() {
+      const loadSeq = (this._loadSeq || 0) + 1
+      this._loadSeq = loadSeq
       this.isLoading = true
-      console.log('正在请求书单')
+      this.loadErrorTitle = ''
+      this.loadErrorMessage = ''
+      console.log('[Transfer] 正在通过 OrbitV 请求书单')
 
-      // 1. Get Local Books to check status
       const localBooks = await this.getLocalBooks()
+      if (!this._active || loadSeq !== this._loadSeq) return
       const localMap = {}
       localBooks.forEach((b) => (localMap[b.id] = b))
 
-      const fetchFn = this.getFetch()
+      try {
+        const response = await fetchNovel('/api/novel/list', {
+          responseType: 'json',
+          retries: 1,
+        })
+        if (!this._active || loadSeq !== this._loadSeq) return
+        if (!Array.isArray(response.data)) throw new Error('书单数据格式错误')
 
-      if (!fetchFn) {
-        prompt.showToast({ message: 'API不支持' })
-        this.isLoading = false
-        return
-      }
-
-      fetchFn({
-        url: 'http://127.0.0.1:23101/api/novel/list',
-        // url: 'http://192.168.0.106:23101/api/novel/list', // 模拟器用
-        method: 'GET',
-        responseType: 'json',
-        success: (response) => {
-          let list = []
-          if (Array.isArray(response.data)) {
-            list = response.data
-          } else if (response.data && Array.isArray(response.data.data)) {
-            list = response.data.data
+        this.bookList = response.data.map((item) => {
+          const local = localMap[item.id]
+          return {
+            id: item.id,
+            name: item.name,
+            author: item.author || '手机端导入',
+            size: item.size,
+            chapterCount: item.chapterCount,
+            isDownloaded: !!local && local.isOffline,
+            localExists: !!local,
           }
-
-          this.bookList = list.map((item) => {
-            const local = localMap[item.id]
-            return {
-              id: item.id,
-              name: item.name,
-              author: '本地导入',
-              size: item.size,
-              chapterCount: item.chapterCount,
-              isDownloaded: !!local && local.isOffline,
-              localExists: !!local,
-            }
-          })
-          this.isLoading = false
-        },
-        fail: (data, code) => {
-          console.log(`书单请求失败: ${code}, ${data}`)
-          prompt.showToast({ message: '网络请求失败' })
-          this.isLoading = false
-          this.bookList = []
-        },
-      })
+        })
+      } catch (error) {
+        if (!this._active || loadSeq !== this._loadSeq) return
+        console.log(`[Transfer] OrbitV 书单请求失败: ${error}`)
+        this.bookList = []
+        if (error && error.code === 'ORBITV_PAGE_NOT_OPEN') {
+          this.loadErrorTitle = '请打开手机页面'
+        } else if (error && error.code === 'ORBITV_PACKAGE_MISSING') {
+          this.loadErrorTitle = '缺少小说组件'
+        } else if (error && error.code === 'ORBITV_SERVICE_UNAVAILABLE') {
+          this.loadErrorTitle = '小说组件未启动'
+        } else if (error && error.code === 'FETCH_UNSUPPORTED') {
+          this.loadErrorTitle = '当前系统不支持传书'
+        } else {
+          this.loadErrorTitle = '未连接 OrbitV'
+        }
+        this.loadErrorMessage = getOrbitVErrorMessage(error)
+      } finally {
+        if (this._active && loadSeq === this._loadSeq) this.isLoading = false
+      }
     },
     getLocalBooks() {
       return new Promise((resolve) => {
@@ -312,72 +331,6 @@
       return new Promise((r) =>
         file.readText({ uri, success: (d) => r(d.text), fail: () => r(null) })
       )
-    },
-    ensureDir(path) {
-      return new Promise((resolve) => {
-        file.mkdir({
-          uri: path,
-          recursive: true, // 尝试递归创建
-          success: () => resolve({ success: true }),
-          fail: (data, code) => {
-            console.log(`mkdir ${path} failed: ${code} ${data}`)
-            // 如果目录已存在，某些系统可能返回 fail. 尝试检测是否存在
-            file.access({
-              uri: path,
-              success: () => resolve({ success: true }),
-              fail: (accData, accCode) => {
-                resolve({
-                  success: false,
-                  msg: `MKDIR:${code},ACCESS:${accCode}`,
-                })
-              },
-            })
-          },
-        })
-      })
-    },
-
-    checkFileExists(uri) {
-      return new Promise((resolve) => {
-        file.access({
-          uri: uri,
-          success: () => resolve(true),
-          fail: () => resolve(false),
-        })
-      })
-    },
-    downloadChapterOne(bookId, index) {
-      return new Promise((resolve) => {
-        const fetchFn = this.getFetch()
-        if (!fetchFn) {
-          resolve(null)
-          return
-        }
-
-        fetchFn({
-          url: `http://127.0.0.1:23101/api/novel/chapter?id=${bookId}&index=${index}`,
-          method: 'GET',
-          responseType: 'text',
-          success: (res) => {
-            if (res.code === 200 || res.code === 206) resolve(res.data)
-            else resolve(null)
-          },
-          fail: () => resolve(null),
-        })
-      })
-    },
-    saveChapterFile(dir, index, content) {
-      return new Promise((resolve) => {
-        file.writeText({
-          uri: `${dir}/${index}.txt`,
-          text: content,
-          success: () => resolve(true),
-          fail: (d, c) => {
-            console.log(`Save ch ${index} fail: ${c}`)
-            resolve(false)
-          },
-        })
-      })
     },
   }
 </script>
@@ -434,14 +387,51 @@
       color: #ffffff;
     }
   }
-  .empty {
-    width: 100%;
-    padding-top: 140px;
+  .state-card {
+    width: 92%;
+    align-self: center;
+    flex-direction: column;
+    align-items: center;
+    background-color: #1f1f1f;
+    border-radius: 28px;
+    margin-top: 90px;
+    padding: 28px 24px;
     @media screen and (device: watch-round) {
-      padding-top: 100px;
+      width: 78%;
+      margin-top: 62px;
+      padding: 24px 20px;
     }
+  }
+  .state-title {
+    width: 100%;
+    color: #ffffff;
+    font-size: 30px;
+    line-height: 40px;
+    font-weight: bold;
+    text-align: center;
+  }
+  .state-message {
+    width: 100%;
+    color: #aaaaaa;
+    font-size: 23px;
+    line-height: 32px;
+    text-align: center;
+    margin-top: 10px;
+  }
+  .retry-btn {
+    width: 160px;
+    height: 58px;
+    margin-top: 20px;
+    border-radius: 29px;
+    background-color: #295aff;
+    justify-content: center;
+    align-items: center;
     text {
       color: #ffffff;
+      font-size: 24px;
+    }
+    :active {
+      opacity: 0.5;
     }
   }
   .bookItemWrapper {

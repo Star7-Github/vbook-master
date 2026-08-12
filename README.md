@@ -1,46 +1,41 @@
-# 应用示例模版
+# 简阅 · OrbitV 专属版
 
-## 文件结构
+这是完整的 BlueOS 手表小说阅读器。手机端的数据管理、小说解析和传输由 OrbitV 的小说管理组件提供，用户不需要再安装单独的小说手机 App。
 
-```
-├── sign                # 存储 rpk 包签名模块(须自行生成);
-│   ├── certificate.pem # 证书文件
-│   └── private.pem     # 私钥文件
-└── src
-│   ├── assets          # 公用的资源(images/styles/字体...)
-│   │   ├──images       # 存储 png/jpg/svg 等公共图片资源
-│   │   └──styles       # 存放 less/css/sass 等公共样式资源
-│   ├── pages           # 统一存放项目页面级代码
-│   ├── app.ux          # 应用程序代码的人口文件
-│   ├── global.js       # 统一定义全局变量、常量；
-│   ├── app.d.ts        # 应用声明文件，声明全局变量、类型等；
-│   ├── manifest.json   # 配置蓝河应用基本信息
-│   └── components      # 存放蓝河应用组件
-└── tsconfig.json       # 为 JavaScript 语言服务提供配置选项；
-└── package.json        # 定义项目需要的各种模块及配置信息
-```
+## 使用方式
 
-### 模版说明
+1. 在手机安装并打开 OrbitV，保持手机与手表连接。
+2. 在 OrbitV 中安装并保持“小说管理扩展程序”页面打开。
+3. 在扩展程序页面选择 TXT 小说；解析完成后，书籍会出现在手机端书单中。
+4. 在手表打开简阅，进入“传书”，选择小说下载。
+5. 下载中断时再次点击“继续”，会从已保存的章节接着传输。
 
-- `Demo` 页面：示例页面；
-- `DemoDetail`页面：详情页面；
+当前可直接导入 OrbitV 的小说扩展程序包位于：
 
+`/Users/yyh/IdeaProjects/vivo_watch_flutter/examples/novel_companion_vue/release/com.yyh.vbook-2.0.10.ovpkg`
 
-## 如何开始
+## OrbitV 对接
 
-```bash
-# 安装依赖（或基于 Studio 图形化操作）
-pnpm i
-```
+- 手表端从 BlueOS 应用信息自动读取包名，当前为 `com.yyh.vbook`；手机端 `orbitv.json.appId` 使用相同值。
+- 统一入口为 `http://127.0.0.1:23101/bridge/v1/apps/com.yyh.vbook`。
+- `src/utils/orbitv.js` 负责地址拼接、参数编码、15 秒超时、冷启动重试和错误分类。
+- 书单与目录通过 `fetch` 获取，章节批次通过系统 `request.download` 直接写入手表沙箱，避免大文本长期占用 JS 内存。
+- 下载水位保存在 BlueOS storage 中；章节、目录页和阅读进度继续沿用原来的 `internal://files/` 结构，因此升级后不会丢失已有书架数据。
 
-## 如何使用
+小说组件提供的主要接口：
 
-- **内置样式处理方案**；「蓝河应用」支持 `sass` 的预编译；这里采取 [dart sass](https://sass-lang.com/documentation) 方案，并内置了部分变量，以及常用混合方法，使得可以轻松开启样式编写、复用、修改等；
-- **添加新增页面命令脚本**；如果需要新建页面，只需运行：`yarn gen YourPageName` ，当然，也可以根据需要，自行定定制模板：_/command/gen/template.ux_；
-- **集成 [Prettier](https://prettier.io/)**；在检测代码中潜在问题的同时，统一团队代码规范、风格（`js`，`less`，`scss`等），从而促使写出高质量代码，以提升工作效率(尤其针对团队开发)；
+- `GET /api/novel/list`：手机端书单
+- `GET /api/novel/catalog/page`：分页目录
+- `GET /api/novel/chapters?dl=1`：批量章节下载
+- `GET /api/novel/fullbook`：原始小说文件，支持 Range
 
-## 内置命令
+## 开发与构建
 
-|  命令 | 描述  | 备注 |
-|---|---|---|
-| `pnpm gen`  | 新增「 BlueOS 应用」页面 | [Studio 已内置，可通过图形化操作](https://studio.blueos.com.cn/write/create-page/) |
+使用 BlueOS Studio 打开本目录，选择方表或圆表进行预览和打包。`src/manifest.json` 已声明网络请求、系统下载、本地文件、storage 和屏幕常亮等所需能力。
+
+本次已经生成的正式包：
+
+- 方表：`dist/watch-square/release/com.yyh.vbook.release.2.0.0.rpk`
+- 圆表：`dist/watch-round/release/com.yyh.vbook.release.2.0.0.rpk`
+
+签名目录含私钥文件，不要在日志、截图或公开仓库中泄露其内容。

@@ -1,0 +1,175 @@
+<template>
+  <list class="tut-list" title="true" scrollbar="true">
+    <list-item type="head" @click="goBack">
+      <div class="vwTitleWrapper">
+        <div class="vwTitle">
+          <vw-icon icon="arrow-left" [size]="sm"></vw-icon>
+          <text>使用教程</text>
+        </div>
+      </div>
+    </list-item>
+
+    <list-item type="sec" class="tut-row">
+      <div class="tut-section">
+        <text class="tut-h">阅读</text>
+        <text class="tut-p">上下滑动（整屏都可）：浏览本页正文</text>
+        <text class="tut-p">轻点右侧：翻下一页</text>
+        <text class="tut-p">轻点左侧：翻上一页</text>
+        <text class="tut-p">长按屏幕：打开目录</text>
+      </div>
+    </list-item>
+
+    <list-item type="demo" class="tut-row">
+      <div class="tut-section">
+        <text class="tut-h">翻页区域</text>
+        <stack
+          class="demo-screen {{$device.deviceType == 'watch-round' ? 'demo-round' : 'demo-square'}}">
+          <div class="demo-text">
+            <text class="demo-line">正文……</text>
+            <text class="demo-line">上下滑动看本页</text>
+            <text class="demo-line">……正文</text>
+          </div>
+          <div class="demo-zone demo-left">
+            <text class="zone-txt">‹ 上一页</text>
+          </div>
+          <div class="demo-zone demo-right">
+            <text class="zone-txt">下一页 ›</text>
+          </div>
+        </stack>
+        <text class="demo-cap">整屏都能上下滑动看正文；轻点左右边缘才翻页</text>
+      </div>
+    </list-item>
+
+    <list-item type="sec" class="tut-row">
+      <div class="tut-section">
+        <text class="tut-h">传书 / 下载</text>
+        <text class="tut-p">手机装 OrbitV，在「传书」页把书传到手表</text>
+        <text class="tut-p">下载中断了，点「继续」可从断点续传</text>
+        <text class="tut-p">下完后书在「我的书架」里</text>
+      </div>
+    </list-item>
+
+    <list-item type="tail">
+      <div style="height: 60px"></div>
+    </list-item>
+  </list>
+</template>
+
+<script>
+  import router from '@system.router'
+
+  export default {
+    goBack() {
+      router.back()
+    },
+  }
+</script>
+
+<style lang="less">
+  .tut-list {
+    width: 100%;
+    height: 100%;
+    background-color: #000000;
+  }
+  .tut-row {
+    padding: 0 18px;
+    @media screen and (device: watch-round) {
+      padding: 0 42px;
+    }
+  }
+  .vwTitleWrapper {
+    height: 80px;
+    width: 100%;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    .vwTitle {
+      align-items: center;
+      justify-content: center;
+      text {
+        color: #ffffff;
+        font-size: 40px;
+        font-weight: bold;
+        margin-right: 48px;
+      }
+    }
+  }
+  .tut-section {
+    width: 100%;
+    flex-direction: column;
+    background-color: #1a1a1a;
+    border-radius: 22px;
+    padding: 20px 22px 14px 22px;
+    margin-bottom: 14px;
+  }
+  .tut-h {
+    color: #3399ff;
+    font-size: 30px;
+    font-weight: bold;
+    margin-bottom: 12px;
+  }
+  .tut-p {
+    width: 100%;
+    color: #d8d8d8;
+    font-size: 26px;
+    line-height: 40px;
+    margin-bottom: 8px;
+  }
+  .demo-screen {
+    width: 320px;
+    height: 320px;
+    align-self: center;
+    margin-top: 16px;
+    margin-bottom: 12px;
+    background-color: #000000;
+    border: 2px solid #333333;
+    justify-content: center;
+    align-items: center;
+  }
+  .demo-round {
+    border-radius: 160px;
+  }
+  .demo-square {
+    border-radius: 36px;
+  }
+  .demo-text {
+    width: 100%;
+    height: 100%;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+  }
+  .demo-line {
+    color: #777777;
+    font-size: 20px;
+    line-height: 32px;
+  }
+  .demo-zone {
+    position: absolute;
+    top: 58px;
+    width: 92px;
+    height: 204px;
+    justify-content: center;
+    align-items: center;
+  }
+  .demo-left {
+    left: 0;
+    background-color: rgba(51, 153, 255, 0.16);
+  }
+  .demo-right {
+    right: 0;
+    background-color: rgba(51, 153, 255, 0.32);
+  }
+  .zone-txt {
+    color: #66b3ff;
+    font-size: 20px;
+  }
+  .demo-cap {
+    width: 100%;
+    color: #d8d8d8;
+    font-size: 24px;
+    line-height: 34px;
+    text-align: center;
+    margin-top: 6px;
+  }
+</style>

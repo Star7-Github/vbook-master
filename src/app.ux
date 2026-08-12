@@ -1,28 +1,19 @@
 <script>
-  import network from '@blueos.network.fetch'
-  import sysFetch from '@system.fetch'
   import request from '@blueos.network.request'
   import file from '@blueos.storage.file'
   import storage from '@blueos.storage.storage'
   import prompt from '@blueos.window.prompt'
   import brightness from '@blueos.hardware.display.brightness'
+  import {
+    fetchNovel,
+    getOrbitVErrorMessage,
+    novelUrl,
+  } from './utils/orbitv.js'
 
   const downloadTasks = {}
-  const SERVER = 'http://127.0.0.1:23101'
   const BATCH_SIZE = 2
 
   // ====== 工具函数 ======
-
-  function getFetch() {
-    if (sysFetch && typeof sysFetch.fetch === 'function') {
-      return (options) => sysFetch.fetch(options)
-    }
-    if (typeof network === 'function') return network
-    if (network && typeof network.fetch === 'function') {
-      return (options) => network.fetch(options)
-    }
-    return null
-  }
 
   function ensureDir(path) {
     return new Promise((resolve) => {
@@ -37,16 +28,6 @@
             fail: (d, c) => resolve({ success: false, msg: code }),
           })
         },
-      })
-    })
-  }
-
-  function listFiles(uri) {
-    return new Promise((resolve) => {
-      file.list({
-        uri,
-        success: (data) => resolve(data.fileList || []),
-        fail: () => resolve([]),
       })
     })
   }
@@ -105,7 +86,12 @@
       }
 
       const tempUri = `internal://files/_temp_batch_${bookId}.json`
-      const url = `${SERVER}/api/novel/chapters?id=${bookId}&from=${from}&to=${to}&dl=1`
+      const url = novelUrl('/api/novel/chapters', {
+        id: bookId,
+        from,
+        to,
+        dl: 1,
+      })
 
       request.download({
         url,
@@ -192,12 +178,11 @@
   const CATALOG_PAGE_SIZE = 50
 
   /**
-   * 逐页从服务端获取标题（每次仅 20 个），存成小文件供离线目录页使用
-   * 手表 JS 内存中永远只有一页的数据量（~1KB）
+   * 通过 OrbitV 逐页获取标题，每页存成小文件供离线目录页使用。
+   * 手表 JS 内存中永远只有一页的数据量（~2KB）。
    */
   async function splitCatalogTitlePages(bookId, totalCount, task) {
-    const fetchFn = getFetch()
-    if (!fetchFn || !totalCount) return
+    if (!totalCount) return false
 
     const pageCount = Math.ceil(totalCount / CATALOG_PAGE_SIZE)
     if (task) {
@@ -228,7 +213,7 @@
     })
 
     for (let p = 0; p < pageCount; p++) {
-      if (task && task.status !== 'running') break
+      if (task && task.status !== 'running') return false
       if (havePage.has(p)) {
         // 该页目录已存在，跳过（续传不重复下载目录）
         if (task) task.progress = Math.round(((p + 1) / pageCount) * 10000) / 100
@@ -237,37 +222,19 @@
       const from = p * CATALOG_PAGE_SIZE
       const to = Math.min(from + CATALOG_PAGE_SIZE, totalCount) - 1
       try {
-        const data = await new Promise((resolve) => {
-          fetchFn({
-            url: `${SERVER}/api/novel/catalog/page?id=${bookId}&from=${from}&to=${to}`,
-            method: 'GET',
-            responseType: 'json',
-            success: (res) => {
-              if (res.code === 200 || res.code === 206) {
-                let d = res.data
-                if (typeof d === 'string') {
-                  try { d = JSON.parse(d) } catch (e) { resolve(null); return }
-                }
-                resolve(d)
-              } else {
-                resolve(null)
-              }
-            },
-            fail: () => resolve(null),
-          })
+        const response = await fetchNovel('/api/novel/catalog/page', {
+          query: { id: bookId, from, to },
+          responseType: 'json',
+          retries: 1,
         })
+        const data = response.data
+        if (!Array.isArray(data)) throw new Error('目录数据格式错误')
 
         const titles = []
-        if (Array.isArray(data)) {
-          for (let j = 0; j < data.length; j++) {
-            titles.push((data[j] && data[j].title) || `第 ${from + j + 1} 章`)
-          }
-        } else {
-          for (let j = from; j <= to; j++) {
-            titles.push(`第 ${j + 1} 章`)
-          }
+        for (let j = 0; j < data.length; j++) {
+          titles.push((data[j] && data[j].title) || `第 ${from + j + 1} 章`)
         }
-        await new Promise((r) => {
+        const saved = await new Promise((r) => {
           file.writeText({
             uri: `internal://files/catalog_titles_${bookId}_${p}.json`,
             text: JSON.stringify(titles),
@@ -275,14 +242,18 @@
             fail: () => r(false),
           })
         })
+        if (!saved) throw new Error('目录保存失败')
       } catch (e) {
         console.log(`[App] splitCatalogTitlePages page ${p} failed: ${e}`)
+        if (task) task.errorMessage = getOrbitVErrorMessage(e)
+        return false
       }
       if (task) {
         task.progress = Math.round(((p + 1) / pageCount) * 10000) / 100
       }
     }
     console.log(`[App] Catalog titles split into ${pageCount} pages`)
+    return true
   }
 
   // 下载水位：storage 键 dl_done_{bookId}，每批只写一个数字（比重写整个 meta 轻）
@@ -350,7 +321,7 @@
 
   // ====== 主下载流程 ======
 
-  async function downloadLoop(book) {
+  async function runDownloadLoop(book) {
     const bookId = book.id
     const count = parseInt(book.chapterCount) || 0
     const task = downloadTasks[bookId]
@@ -359,7 +330,15 @@
     setScreenOn(true)
 
     // 逐页获取目录标题并存为小文件，每页 50 个标题（~2KB），手表离线可读
-    await splitCatalogTitlePages(bookId, count, task)
+    const catalogReady = await splitCatalogTitlePages(bookId, count, task)
+    if (!catalogReady) {
+      if (task.status === 'running') {
+        task.status = 'error'
+        task.errorMessage = task.errorMessage || '无法从 OrbitV 获取小说目录'
+        prompt.showToast({ message: task.errorMessage })
+      }
+      return
+    }
 
     // 读取已有 meta（保留离线标记 / 阅读进度），没有才新建
     const metaFileName = `book_${book.id}.json`
@@ -400,6 +379,7 @@
     if (!dirRes.success) {
       prompt.showToast({ message: `目录创建失败` })
       task.status = 'error'
+      task.errorMessage = '手表存储目录创建失败'
       setScreenOn(false)
       return
     }
@@ -439,7 +419,7 @@
 
     console.log(`[App] Resume from chapter ${startIndex}/${count}`)
 
-    // 3. 顺序下载：每批 5 章，失败就地重试；重试用尽则停止（不跳过，保证 [0,doneCount) 连续）
+    // 3. 顺序下载：每批 2 章，失败就地重试；重试用尽则停止（不跳过，保证 [0,doneCount) 连续）
     task.phase = 'download'
     const MAX_RETRY = 3
     let i = startIndex
@@ -482,8 +462,9 @@
         // 重试用尽 → 停止，水位停在 i（storage，下次续传从这里接上）
         await setDoneCount(bookId, i)
         task.status = 'error'
+        task.errorMessage = 'OrbitV 传输中断，请保持手机端运行后继续'
         setScreenOn(false)
-        prompt.showToast({ message: `网络中断，已存到第 ${i} 章，点继续重试` })
+        prompt.showToast({ message: `传输中断，已保存到第 ${i} 章` })
         return
       }
 
@@ -508,6 +489,22 @@
     }
   }
 
+  async function downloadLoop(book) {
+    const task = downloadTasks[book.id]
+    try {
+      await runDownloadLoop(book)
+    } catch (error) {
+      console.log(`[App] OrbitV download failed: ${error}`)
+      if (task && task.status === 'running') {
+        task.status = 'error'
+        task.errorMessage = getOrbitVErrorMessage(error)
+        prompt.showToast({ message: task.errorMessage })
+      }
+    } finally {
+      if (!task || task.status !== 'running') setScreenOn(false)
+    }
+  }
+
   // ====== 导出 ======
 
   export default {
@@ -526,6 +523,7 @@
         status: 'running',
         phase: 'download',
         name: book.name,
+        errorMessage: '',
       }
       prompt.showToast({ message: `开始下载: ${book.name}` })
       downloadLoop(book)
