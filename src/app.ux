@@ -40,6 +40,17 @@
     )
   }
 
+  function getFileInfo(uri) {
+    return new Promise((r) => {
+      file.get({
+        uri,
+        recursive: false,
+        success: (data) => r(data || null),
+        fail: () => r(null),
+      })
+    })
+  }
+
   function listFiles(uri) {
     return new Promise((resolve) => {
       file.list({
@@ -362,10 +373,14 @@
     return new Promise((r) => {
       storage.get({
         key: `dl_done_${bookId}`,
-        success: (v) =>
-          r(
-            v === '' || v === undefined || v === null ? null : parseInt(v, 10)
-          ),
+        success: (v) => {
+          if (v === '' || v === undefined || v === null) {
+            r(null)
+            return
+          }
+          const parsed = parseInt(v, 10)
+          r(isNaN(parsed) ? null : parsed)
+        },
         fail: () => r(null),
       })
     })
@@ -488,32 +503,27 @@
     }
   }
 
-  // 旧书兼容：file.list 求 [0..) 连续已下好的章数（连续水位），供首次迁移出 doneCount
-  async function scanContiguousDone(dirPath, count) {
-    const have = new Set()
-    await new Promise((resolve) => {
-      file.list({
-        uri: dirPath,
-        success: (data) => {
-          const files = (data && data.fileList) || []
-          for (let k = 0; k < files.length; k++) {
-            const u = (files[k] && files[k].uri) || ''
-            const base = u.substring(u.lastIndexOf('/') + 1)
-            const m = base.match(/^(\d+)\.txt$/)
-            if (m) {
-              const idx = parseInt(m[1], 10)
-              const length = Number(files[k] && files[k].length) || 0
-              if (idx >= 0 && idx < count && length > 0) have.add(idx)
-            }
-          }
-          resolve()
-        },
-        fail: () => resolve(),
-      })
-    })
-    let done = 0
-    while (done < count && have.has(done)) done++
-    return done
+  async function hasNonEmptyChapter(dirPath, index) {
+    if (index < 0) return false
+    const info = await getFileInfo(`${dirPath}/${index}.txt`)
+    return !!(info && info.type !== 'dir' && Number(info.length) > 0)
+  }
+
+  // 旧版本没有下载水位时，用单文件查询二分定位连续章节末尾。
+  // 下载始终按顺序落盘，因此有效章节呈 [有效...有效, 缺失...缺失]。
+  // 即使有几千章也只产生 O(log n) 次 file.get，不会构造巨大的 fileList。
+  async function findLegacyDoneCount(dirPath, count) {
+    let low = 0
+    let high = Math.max(0, Number(count) || 0)
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2)
+      if (await hasNonEmptyChapter(dirPath, middle)) {
+        low = middle + 1
+      } else {
+        high = middle
+      }
+    }
+    return low
   }
 
   // ====== 主下载流程 ======
@@ -606,18 +616,54 @@
       return
     }
 
-    // 2. 文件事实优先：每次续传都扫描连续且非空的章节文件，再用结果纠正水位。
+    // 2. 水位优先：正常续传只检查水位前一个章节，不再 file.list 整个目录。
+    // 水位只会在一整批章节全部落盘后提交，因此它代表 [0, startIndex) 已完成。
     task.phase = 'check'
     task.progress = 0
-    const oldWatermark = await getDoneCount(bookId)
-    let startIndex = await scanContiguousDone(dirPath, count)
+    const storedWatermark = await getDoneCount(bookId)
     if (!isTaskCurrent(task)) return
-    if (startIndex < 0) startIndex = 0
-    if (startIndex > count) startIndex = count
-    if (oldWatermark !== startIndex) {
-      const corrected = await setDoneCount(bookId, startIndex)
-      if (!corrected) {
-        console.log(`[App] Failed to correct watermark to ${startIndex}`)
+    let startIndex = storedWatermark
+    let shouldSaveWatermark = false
+
+    if (startIndex === null) {
+      // 新下载直接从 0 开始；旧数据仅在首次迁移时做对数级单文件查询。
+      if (!existingMetaText || versionChanged) {
+        startIndex = 0
+      } else if (
+        bookMeta.isOffline === true &&
+        count > 0 &&
+        (await hasNonEmptyChapter(dirPath, count - 1))
+      ) {
+        startIndex = count
+      } else {
+        startIndex = await findLegacyDoneCount(dirPath, count)
+      }
+      shouldSaveWatermark = true
+    } else {
+      const normalizedWatermark = Math.max(
+        0,
+        Math.min(count, Number(startIndex) || 0)
+      )
+      if (normalizedWatermark !== startIndex) shouldSaveWatermark = true
+      startIndex = normalizedWatermark
+      // 防止旧水位异常指向不存在的边界；正常情况这里只查询一个文件。
+      if (
+        startIndex > 0 &&
+        !(await hasNonEmptyChapter(dirPath, startIndex - 1))
+      ) {
+        startIndex = await findLegacyDoneCount(dirPath, startIndex)
+        shouldSaveWatermark = true
+      }
+    }
+    if (!isTaskCurrent(task)) return
+
+    if (shouldSaveWatermark) {
+      const initialized = await setDoneCount(bookId, startIndex)
+      if (!initialized) {
+        task.status = 'error'
+        task.errorMessage = '下载进度保存失败，请检查手表存储空间'
+        prompt.showToast({ message: task.errorMessage })
+        return
       }
     }
     if (bookMeta.isOffline === true && startIndex < count) {
@@ -651,7 +697,6 @@
         prompt.showToast({ message: task.errorMessage })
         return
       }
-      await setDoneCount(bookId, count)
       task.progress = 100
       task.status = 'done'
       setScreenOn(false)
@@ -711,8 +756,7 @@
           setScreenOn(false)
           return
         }
-        // 重试用尽 → 停止，水位停在 i（storage，下次续传从这里接上）
-        await setDoneCount(bookId, i)
+        // 重试用尽 → 停止。水位尚未前进，下次仍从当前批次接上。
         task.status = 'error'
         task.errorMessage = 'OrbitV 传输中断，请保持手机端运行后继续'
         setScreenOn(false)
@@ -720,31 +764,24 @@
         return
       }
 
-      // 整批成功 → 水位前进（storage，每批只写一个数字）
-      i = batchEnd + 1
-      const watermarkSaved = await setDoneCount(bookId, i)
+      // 先完成整批落盘，再提交水位。保存失败时立即停止，绝不继续制造假进度。
+      const nextIndex = batchEnd + 1
+      const watermarkSaved = await setDoneCount(bookId, nextIndex)
       if (!watermarkSaved) {
-        console.log(`[App] Failed to save watermark ${i}`)
+        task.status = 'error'
+        task.errorMessage = '下载进度保存失败，请稍后继续'
+        setScreenOn(false)
+        prompt.showToast({ message: task.errorMessage })
+        return
       }
+      i = nextIndex
       task.progress = Math.round((i / count) * 10000) / 100
       // 让系统喘口气
       await new Promise((r) => setTimeout(r, 80))
     }
 
-    // 4. 完成前再按实际文件校验，所有状态持久化成功后才向界面报告完成。
+    // 4. 最后一批已经按“先落盘、后水位”提交，无需再枚举全部章节。
     if (!isTaskCurrent(task)) return
-    const verifiedCount = await scanContiguousDone(dirPath, count)
-    if (!isTaskCurrent(task)) return
-    await setDoneCount(bookId, verifiedCount)
-    if (verifiedCount < count) {
-      task.status = 'error'
-      task.progress =
-        count > 0 ? Math.round((verifiedCount / count) * 10000) / 100 : 0
-      task.errorMessage = `完整性检查未通过，将从第 ${verifiedCount + 1} 章继续`
-      prompt.showToast({ message: task.errorMessage })
-      return
-    }
-
     const finalState = await writeDownloadState(metaFileName, bookMeta, true)
     bookMeta = finalState.meta
     if (!isTaskCurrent(task)) return

@@ -175,8 +175,15 @@
     <div if="{{catalogOpen}}" class="cat-mask" @click="closeCatalog">
       <div class="cat-drawer" @click="stopEvent">
         <div class="cat-head">
-          <div class="cat-head-action" @click="catalogBack">
-            <vw-icon icon="arrow-left" [size]="sm"></vw-icon>
+          <div
+            class="cat-head-action cat-back-action"
+            onclick="catalogBack"
+            ontouchend="catalogBack">
+            <vw-icon
+              icon="arrow-left"
+              [size]="sm"
+              onclick="catalogBack"
+              ontouchend="catalogBack"></vw-icon>
           </div>
           <div class="cat-title-wrap">
             <marquee class="cat-title">{{ catalogRangeTitle }}</marquee>
@@ -3007,6 +3014,7 @@
     },
     openCatalog() {
       this._readerTouching = false
+      this._catalogBackAt = 0
       this.pauseAutoMode()
       this.clearProgressTimer()
       // 打开阅读页内的目录抽屉（不再跳独立目录页，避免页面切换黑屏）
@@ -3093,7 +3101,12 @@
       this.resumeScrollTop = 0
       this.loadChapter(target, 0, 0, true)
     },
-    catalogBack() {
+    catalogBack(e) {
+      if (e && e.stopPropagation) e.stopPropagation()
+      const now = Date.now()
+      // touchend 后部分固件还会补发 click；只执行一次，避免连续退两层。
+      if (this._catalogBackAt && now - this._catalogBackAt < 450) return
+      this._catalogBackAt = now
       if (!this.catalogShowRanges && (this.totalChapters || 0) > 50) {
         // 章节列表 → 退回分段列表
         this._catalogLoadId = (this._catalogLoadId || 0) + 1
@@ -3414,32 +3427,39 @@
     margin-bottom: 4px;
   }
   .cat-head {
-    width: 434px;
-    height: 80px;
+    width: 100%;
+    height: 96px;
     flex-direction: row;
     align-items: center;
     justify-content: center;
-    @media screen and (device: watch-round) {
-      width: 342px;
-    }
   }
   .cat-head-action {
-    width: 96px;
+    width: 112px;
     height: 100%;
     justify-content: center;
     align-items: center;
+    padding-right: 16px;
     @media screen and (device: watch-round) {
-      width: 76px;
+      width: 142px;
+      padding-right: 62px;
+    }
+  }
+  .cat-back-action {
+    padding-left: 16px;
+    padding-right: 0;
+    @media screen and (device: watch-round) {
+      padding-left: 62px;
+      padding-right: 0;
+    }
+    :active {
+      opacity: 0.45;
     }
   }
   .cat-title-wrap {
-    width: 242px;
+    flex: 1;
     height: 100%;
     justify-content: center;
     align-items: center;
-    @media screen and (device: watch-round) {
-      width: 190px;
-    }
   }
   .cat-title {
     width: 100%;
