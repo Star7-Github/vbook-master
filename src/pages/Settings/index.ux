@@ -53,16 +53,6 @@
     <list-item type="li" class="itemWrapper">
       <div class="setting-item">
         <div class="label-des">
-          <text class="label">连续阅读</text>
-          <text class="des">{{ trueScrollBeta ? '上下连续滚动' : '关闭' }}</text>
-        </div>
-        <switch checked="{{ trueScrollBeta }}" @change="changeTrueScrollBeta"></switch>
-      </div>
-    </list-item>
-
-    <list-item type="li" class="itemWrapper">
-      <div class="setting-item">
-        <div class="label-des">
           <text class="label">屏幕常亮</text>
           <text class="des">{{ keepScreenOn ? '开启' : '关闭' }}</text>
         </div>
@@ -74,7 +64,7 @@
       <div class="setting-item-column">
         <div class="speed-head">
           <text class="label">滚动速度</text>
-          <text class="value wide">{{ autoScrollSpeed }}px/s</text>
+          <text class="value value-wide">{{ autoScrollSpeed }}px/s</text>
         </div>
         <slider
           class="speed-slider"
@@ -91,7 +81,7 @@
       <div class="setting-item-column">
         <div class="speed-head">
           <text class="label">触底翻页</text>
-          <text class="value wide">{{ getDelayText() }}</text>
+          <text class="value value-wide">{{ getDelayText() }}</text>
         </div>
         <slider
           class="speed-slider"
@@ -197,7 +187,6 @@
       theme: 'dark',
       autoMode: false,
       pageMode: false,
-      trueScrollBeta: false,
       keepScreenOn: false,
       autoScrollSpeed: 8,
       autoPageDelayMs: 3000,
@@ -248,10 +237,9 @@
                 settings.autoScroll ||
                 settings.autoPage
               )
-              this.trueScrollBeta = !!settings.trueScrollBeta
+              const hadLegacyTrueScroll = settings.trueScrollBeta === true
               this.pageMode = !!(
-                !this.trueScrollBeta &&
-                (settings.pageMode || settings.readMode === 'page')
+                settings.pageMode || settings.readMode === 'page'
               )
               this.keepScreenOn = !!settings.keepScreenOn
               this.autoScrollSpeed = this.normalizeSpeed(
@@ -262,6 +250,7 @@
                 settings.autoPageDelayMs || settings.autoPageMs,
                 3000
               )
+              if (hadLegacyTrueScroll) this.saveSettings()
             } catch (e) {
               console.error('Settings parse error', e)
             }
@@ -277,7 +266,6 @@
         readMode: this.pageMode ? 'page' : 'scroll',
         pageMode: this.pageMode,
         autoMode: this.autoMode,
-        trueScrollBeta: this.trueScrollBeta,
         keepScreenOn: this.keepScreenOn,
         autoScroll: this.autoMode,
         autoPage: this.autoMode,
@@ -296,15 +284,6 @@
     },
     changePageMode(evt) {
       this.pageMode = !!(evt && evt.checked)
-      if (this.pageMode) {
-        this.trueScrollBeta = false
-      }
-      this.saveSettings()
-    },
-    changeTrueScrollBeta(evt) {
-      const checked = !!(evt && evt.checked)
-      this.trueScrollBeta = checked
-      if (checked) this.pageMode = false
       this.saveSettings()
     },
     changeKeepScreenOn(evt) {
@@ -430,7 +409,7 @@
     width: 70px;
     text-align: center;
   }
-  .value.wide {
+  .value-wide {
     width: 130px;
     font-size: 26px;
     text-align: right;

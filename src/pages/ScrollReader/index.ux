@@ -13,7 +13,7 @@
       </div>
 
       <swiper
-        if="{{!isLoading && !trueScrollBeta}}"
+        if="{{!isLoading}}"
         id="pageSwipe"
         class="page-swiper"
         index="{{swipeIndex}}"
@@ -94,57 +94,6 @@
         </div>
       </swiper>
 
-      <list
-        if="{{!isLoading && trueScrollBeta}}"
-        id="trueList"
-        class="page-scroll"
-        cacheable="true"
-        cacheFormat="rgb565"
-        scrollbar="false"
-        bounces="false"
-        onscrollbottom="handleTrueListBottom"
-        onscrollindex="handleTrueListScroll"
-        onlongpress="handleLongPress"
-        @touchstart="handleTouchStart"
-        @touchend="handleTouchEnd"
-        @touchcancel="handleTouchCancel"
-        style="background-color: {{readerStyle.bgColor}}">
-        <list-item type="topspace">
-          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
-        </list-item>
-        <list-item
-          type="prev"
-          if="{{trueHasPrev}}"
-          class="true-prev-item"
-          @click="goPrevTrueChapter">
-          <text class="true-end" style="color: {{readerStyle.dimColor}}">
-            —— 点此返回上一章 ——
-          </text>
-        </list-item>
-        <list-item
-          type="para"
-          class="true-para"
-          cacheable="true"
-          cacheFormat="rgb565"
-          for="{{paragraphs}}"
-          tid="tid">
-          <text
-            class="page-text"
-            style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
-            {{ $item.text }}
-          </text>
-        </list-item>
-        <list-item type="end" if="{{trueChapterEnded}}" class="true-end-item">
-          <text
-            class="true-end"
-            @click="goNextTrueChapter"
-            style="color: {{readerStyle.dimColor}}">
-            {{ trueEndText }}
-          </text>
-          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 100 : 30}}px"></div>
-        </list-item>
-      </list>
-
       <div if="{{!isLoading}}" class="hud-bottom" @click="openCatalog">
         <text style="color: {{readerStyle.dimColor}}">
           {{ getReaderProgressText() }}
@@ -159,7 +108,7 @@
         <text class="tip-line">轻点左右边缘翻页</text>
         <text class="tip-line">长按屏幕打开目录</text>
         <div
-          class="tip-button {{tipCountdown > 0 ? 'disabled' : ''}}"
+          class="tip-button {{tipCountdown > 0 ? 'tip-button-disabled' : ''}}"
           @click="closeReadTip">
           <text>{{ tipCountdown > 0 ? '知道了 (' + tipCountdown + 's)' : '知道了' }}</text>
         </div>
@@ -210,7 +159,7 @@
             for="{{catalogChapters}}"
             onclick="catalogSelectChapter($item.index)">
             <marquee
-              class="cat-chap {{ $item.index === currentChapter ? 'active' : '' }}">{{ $item.title }}</marquee>
+              class="cat-chap {{ $item.index === currentChapter ? 'cat-chap-active' : '' }}">{{ $item.title }}</marquee>
           </list-item>
         </list>
       </div>
@@ -234,22 +183,6 @@
   const PRELOAD_IMMEDIATE_PAGES = 2
   const AUTO_TICK_MS = 80
   const PAGE_TURN_COOLDOWN_MS = 300
-  const TRUE_TEXT_BLOCK_UNITS = 96
-  const TRUE_FILL_AHEAD = 16
-  const TRUE_PREFETCH_REMAINING = 6
-  const TRUE_MAX_PARAS = 48
-  const TRUE_KEEP_BEHIND = 12
-  const TRUE_SCROLL_CHUNK_BYTES = 1024
-  const TRUE_SCROLL_RENDER_CHUNKS = 3
-  const TRUE_SCROLL_FILL_CHUNKS = 4
-  const TRUE_SCROLL_HARD_CHUNKS = 4
-  const TRUE_SCROLL_EDGE_BUFFER = 120
-  const TRUE_SCROLL_COMMIT_DELAY = 16
-  const TRUE_SCROLL_PREFETCH_AHEAD = 6
-  const TRUE_SCROLL_PREFETCH_BEHIND = 1
-  const TRUE_SCROLL_AHEAD_VIEWPORTS = 2.4
-  const TRUE_SCROLL_ENSURE_THROTTLE = 90
-
   function normalizeNumber(value, fallback) {
     const n = Number(value)
     return isFinite(n) ? n : fallback
@@ -290,32 +223,6 @@
         } else {
           end = lead
         }
-      }
-    }
-
-    if (end <= start) return ''
-    return utf8Decode(bytes.slice(start, end)).replace(/\r/g, '')
-  }
-
-  function decodeFixedBytes(bytes, localStart, maxBytes) {
-    if (!bytes || bytes.length <= localStart) {
-      return ''
-    }
-
-    let start = localStart
-    while (start < bytes.length && isContinuationByte(bytes[start])) {
-      start++
-    }
-
-    let end = Math.min(bytes.length, localStart + maxBytes)
-    if (end < bytes.length && end > start && isContinuationByte(bytes[end])) {
-      let lead = end - 1
-      while (lead >= start && isContinuationByte(bytes[lead])) {
-        lead--
-      }
-      if (lead >= start) {
-        const needed = utf8CharLength(bytes[lead])
-        end = lead + needed <= bytes.length ? lead + needed : lead
       }
     }
 
@@ -476,10 +383,6 @@
       readerBodyVisible: true,
       activeScrollSlot: 0,
       pageTurning: false,
-      paragraphs: [],
-      trueChapterEnded: false,
-      trueEndText: '',
-      trueHasPrev: false,
       showReadTip: false,
       tipCountdown: 5,
       catalogOpen: false,
@@ -491,7 +394,6 @@
       autoMode: false,
       pageMode: false,
       swipePageTurn: true,
-      trueScrollBeta: false,
       keepScreenOn: false,
       autoScrollSpeed: 8,
       autoPageDelayMs: 3000,
@@ -591,26 +493,16 @@
         return
       }
       this.focusCurrentScroll(80)
-      const oldTrueScrollBeta = this.trueScrollBeta
       const oldPageMode = this.pageMode
       this.loadReaderSettings(() => {
         if (
           this.bookId &&
-          (oldTrueScrollBeta !== this.trueScrollBeta ||
-            oldPageMode !== this.pageMode) &&
+          oldPageMode !== this.pageMode &&
           !this.isLoading
         ) {
-          let reloadIndex = this.currentPageIndex
-          if (
-            (!oldTrueScrollBeta && this.trueScrollBeta) ||
-            (oldTrueScrollBeta && !this.trueScrollBeta)
-          ) {
-            // 切进/切出真滚动：分页页号与段号语义不通，安全起见当前章从头重载
-            reloadIndex = 0
-          }
           this.loadChapter(
             this.currentChapter,
-            reloadIndex,
+            this.currentPageIndex,
             this.pageModeSliceIndex
           )
         } else {
@@ -658,9 +550,6 @@
       if (this._autoTimer) clearInterval(this._autoTimer)
       if (this._autoResumeTimer) clearTimeout(this._autoResumeTimer)
       if (this._autoTurnTimer) clearTimeout(this._autoTurnTimer)
-      if (this._trueNextChapterTimer) clearTimeout(this._trueNextChapterTimer)
-      if (this._truePreloadTimer) clearTimeout(this._truePreloadTimer)
-      if (this._trueCommitTimer) clearTimeout(this._trueCommitTimer)
       if (this._scrollMetricTimer) clearTimeout(this._scrollMetricTimer)
       if (this._bodyResetTimer) clearTimeout(this._bodyResetTimer)
       if (this._focusScrollTimer) clearTimeout(this._focusScrollTimer)
@@ -686,32 +575,7 @@
       this.nextPageText = ''
       this._readerTouching = false
       this._touchMoved = false
-      this.paragraphs = []
-      this.trueChapterEnded = false
-      this.trueEndText = ''
-      this.trueHasPrev = false
-      this._trueByteCursor = 0
-      this._trueTailBuffer = ''
-      this._trueChapterDone = false
-      this._trueChapterMissing = false
-      this._trueBusy = false
-      this._trueFilling = false
-      this._trueParaSeq = 0
-      this._trueChunks = []
-      this._trueChunkCache = {}
-      this._trueChunkReads = {}
-      this._trueLastChunkIndexCache = {}
-      this._trueWindowBusy = false
-      this._trueEndOfChapter = false
-      this._trueNextChapterTimer = null
-      this._truePreloadTimer = null
-      this._trueCommitTimer = null
       this._scrollMetricTimer = null
-      this._truePreloadBusy = false
-      this._truePreloadSeq = 0
-      this._trueLastEnsureAt = 0
-      this._trueLastAheadAt = 0
-      this._trueLastBehindAt = 0
       this._returnChapterOnNext = null
       this._forceScrollTimer = null
       this._bodyResetTimer = null
@@ -744,9 +608,6 @@
       } catch (e) {}
     },
     getCurrentScrollId() {
-      if (this.trueScrollBeta) {
-        return 'trueList'
-      }
       return this.activeScrollSlot === 1 ? 'pageScrollB' : 'pageScrollA'
     },
     focusCurrentScroll(delay) {
@@ -824,10 +685,9 @@
                 settings.autoScroll ||
                 settings.autoPage
               )
-              this.trueScrollBeta = !!settings.trueScrollBeta
+              const hadLegacyTrueScroll = settings.trueScrollBeta === true
               this.pageMode = !!(
-                !this.trueScrollBeta &&
-                (settings.pageMode || settings.readMode === 'page')
+                settings.pageMode || settings.readMode === 'page'
               )
               this.swipePageTurn = true
               this.keepScreenOn = !!settings.keepScreenOn
@@ -839,6 +699,13 @@
                 settings.autoPageDelayMs || settings.autoPageMs,
                 3000
               )
+              if (hadLegacyTrueScroll) {
+                delete settings.trueScrollBeta
+                storage.set({
+                  key: 'reader_settings',
+                  value: JSON.stringify(settings),
+                })
+              }
 
               if (theme === 'light') {
                 this.readerStyle.bgColor = '#ffffff'
@@ -948,9 +815,6 @@
     getReaderProgressText() {
       const total = this.totalChapters || 0
       const chapterText = `第 ${this.currentChapter + 1}/${total} 章`
-      if (this.trueScrollBeta) {
-        return `${chapterText} · ${this.currentPageIndex + 1}`
-      }
       if (this.pageMode) {
         const sliceCount =
           this._pageSlices && this._pageSlices.length > 0
@@ -982,14 +846,6 @@
               Number(meta.pageModeSliceIndex || meta.pageSliceIndex) || 0
             )
             if (
-              this.trueScrollBeta &&
-              typeof meta.trueParaIndex === 'number'
-            ) {
-              this.currentPageIndex = Math.max(0, meta.trueParaIndex)
-            } else if (this.trueScrollBeta) {
-              // 真滚动旧存档无段号：从本章开头读起
-              this.currentPageIndex = 0
-            } else if (
               this.pageMode &&
               typeof meta.pageModeChunkIndex === 'number'
             ) {
@@ -1019,42 +875,7 @@
     resetChapterState() {
       this._pageCache = {}
       this._pageReads = {}
-      this.paragraphs = []
-      this.trueChapterEnded = false
-      this.trueEndText = ''
-      this.trueHasPrev = false
-      this._trueByteCursor = 0
-      this._trueTailBuffer = ''
-      this._trueChapterDone = false
-      this._trueChapterMissing = false
-      this._trueBusy = false
-      this._trueFilling = false
-      this._trueChunks = []
-      this._trueChunkCache = {}
-      this._trueChunkReads = {}
-      this._trueLastChunkIndexCache = {}
-      this._trueWindowBusy = false
-      this._trueEndOfChapter = false
-      this._trueLastEnsureAt = 0
-      this._trueLastAheadAt = 0
-      this._trueLastBehindAt = 0
-      this._truePreloadBusy = false
-      this._truePreloadSeq = (this._truePreloadSeq || 0) + 1
       this._preloadSeq = (this._preloadSeq || 0) + 1
-      if (this._trueNextChapterTimer) {
-        clearTimeout(this._trueNextChapterTimer)
-        this._trueNextChapterTimer = null
-      }
-      if (this._truePreloadTimer) {
-        clearTimeout(this._truePreloadTimer)
-        this._truePreloadTimer = null
-      }
-      this._truePreloadBusy = false
-      this._truePreloadSeq = (this._truePreloadSeq || 0) + 1
-      if (this._trueCommitTimer) {
-        clearTimeout(this._trueCommitTimer)
-        this._trueCommitTimer = null
-      }
       if (this._scrollMetricTimer) {
         clearTimeout(this._scrollMetricTimer)
         this._scrollMetricTimer = null
@@ -1082,7 +903,7 @@
           ? 'last'
           : Math.max(0, Number(sliceIndex) || 0)
       const shouldRebuildScrollBody =
-        !!rebuildScrollBody && !this.pageMode && !this.trueScrollBeta
+        !!rebuildScrollBody && !this.pageMode
       const targetScrollTop = Math.max(
         0,
         shouldRebuildScrollBody ? 0 : normalizeNumber(this.resumeScrollTop, 0)
@@ -1098,15 +919,6 @@
 
       const dirPath = `internal://files/book_data_${this.bookId}`
       this._filePath = `${dirPath}/${this.currentChapter}.txt`
-
-      if (this.trueScrollBeta) {
-        // 真滚动：走新的 <list> 段落引擎（targetPage 语义=续读段号）
-        this.startTrueList(
-          this.currentChapter,
-          targetPage === 'last' ? 0 : targetPage
-        )
-        return
-      }
 
       // 章节加载：亮 Loading 遮罩；isLoading 期间被全屏圈盖住，转 false 进入布局阶段后由遮罩接管，
       // 直到 applyLoadedPage 的 endTurnSpinner 在布局帧之后收圈
@@ -1249,7 +1061,7 @@
         Date.now() < (this._turnCooldownUntil || 0)
       )
         return
-      if (this.trueScrollBeta || this.pageMode) {
+      if (this.pageMode) {
         fn()
         return
       }
@@ -1276,7 +1088,7 @@
       }, 30)
     },
     syncScrollTopBeforePageTurn() {
-      if (this.trueScrollBeta || this.pageMode) return
+      if (this.pageMode) return
       this.clearForceScrollTimer()
       this._pendingScrollTop = 0
       this._pageAtBottom = false
@@ -1313,7 +1125,6 @@
         if (
           pos >= tasks.length ||
           !this._readerActive ||
-          this.trueScrollBeta ||
           this._preloadSeq !== preloadSeq ||
           this._chapterLoadId !== preloadId
         ) {
@@ -1438,12 +1249,6 @@
       return slices[Math.min(target, slices.length - 1)] || ''
     },
     refreshSwipePreviewTexts() {
-      if (this.trueScrollBeta) {
-        this.prevPageText = ''
-        this.nextPageText = ''
-        return
-      }
-
       const chapterId = this._chapterLoadId
       const pageIndex = this.currentPageIndex
       this.prevPageText = ''
@@ -1516,7 +1321,7 @@
         this.pageModeSliceIndex = 0
         this.currentPageText = page.text
       }
-      if (rebuildScrollBody && !this.pageMode && !this.trueScrollBeta) {
+      if (rebuildScrollBody && !this.pageMode) {
         // 翻页/翻章统一走 slot 翻转重建（可靠回顶）；重建那~1s由 pageTurning 遮罩 Loading 兜住
         this.rebuildScrollBodyAtTop()
       } else {
@@ -1580,821 +1385,11 @@
         this.applyLoadedPage(page, sliceIndex, rebuildScrollBody)
       })
     },
-    getTrueChunkKey(chapterIndex, chunkIndex) {
-      const chapter = Math.max(0, Number(chapterIndex) || 0)
-      const index = Math.max(0, Number(chunkIndex) || 0)
-      return `${chapter}:${index}`
-    },
-    getTrueChapterPath(chapterIndex) {
-      const chapter = Math.max(0, Number(chapterIndex) || 0)
-      const dirPath = `internal://files/book_data_${this.bookId}`
-      return `${dirPath}/${chapter}.txt`
-    },
-    splitTrueLine(text) {
-      const source = String(text || '').trim()
-      if (!source) return []
-      const out = []
-      let start = 0
-      while (start < source.length) {
-        let end = start
-        let units = 0
-        let punctuationEnd = -1
-        while (end < source.length && units < TRUE_TEXT_BLOCK_UNITS) {
-          const code = source.charCodeAt(end)
-          units += code > 255 ? 1 : 0.55
-          end += 1
-          if ('。！？；：!?;'.indexOf(source.charAt(end - 1)) >= 0) {
-            punctuationEnd = end
-          }
-        }
-        if (
-          end < source.length &&
-          punctuationEnd > start + Math.floor(TRUE_TEXT_BLOCK_UNITS * 0.55)
-        ) {
-          end = punctuationEnd
-        }
-        const part = source.slice(start, end).trim()
-        if (part) out.push((out.length === 0 ? '　　' : '') + part)
-        start = end
-        while (start < source.length && /\s/.test(source.charAt(start))) {
-          start += 1
-        }
-      }
-      return out
-    },
-    splitTrueParagraphs(text) {
-      // 按源换行拆段，再把超长段切成接近一屏的渲染块，避免单个列表项生成超高缓存层。
-      if (!text) return []
-      const out = []
-      const lines = String(text).replace(/\r/g, '').split('\n')
-      for (let i = 0; i < lines.length; i++) {
-        const t = lines[i].trim()
-        if (!t) continue
-        const blocks = this.splitTrueLine(t)
-        for (let j = 0; j < blocks.length; j++) out.push(blocks[j])
-      }
-      return out
-    },
-    fillTrueList(loadId, minTotal, onReady) {
-      // 连续小口读，直到"已读总段数(基址+长度) >= minTotal"或本章读尽。
-      // 用绝对总段数判断（不是 length）：读取端删头回收会减 length 但同步加 base，二者之和不变，
-      // 所以补读不会因回收减了 length 而误判"不够"、进而无止境地多读。
-      // _trueFilling 锁封死"读间隙 onscrollbottom 再次触发导致两个 fill 并发"的窗口。
-      this._trueFilling = true
-      const step = () => {
-        if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
-          this._trueFilling = false
-          return
-        }
-        if (
-          (this._trueBase || 0) + this.paragraphs.length >= minTotal ||
-          this._trueChapterDone
-        ) {
-          this._trueFilling = false
-          if (onReady) onReady()
-          return
-        }
-        this.readTrueSlice(loadId, () => setTimeout(step, 0))
-      }
-      this.readTrueSlice(loadId, step)
-    },
-    startTrueList(chapter, startParaIdx) {
-      // 真滚动进章/续读主入口（替代旧 showTrueScrollWindow）：清空段落→小口读第一块→定位到续读段
-      this.paragraphs = []
-      this._trueBase = 0
-      this.trueChapterEnded = false
-      this.trueEndText = ''
-      this.trueHasPrev = false
-      this._trueByteCursor = 0
-      this._trueTailBuffer = ''
-      this._trueChapterDone = false
-      this._trueChapterMissing = false
-      this._trueBusy = false
-      this.currentChapter = Math.max(0, Number(chapter) || 0)
-      this.trueHasPrev = this.currentChapter > 0 // 非首章才显示章首"返回上一章"标记
-      this._filePath = this.getTrueChapterPath(this.currentChapter)
-      this.updateTitle(this.currentChapter)
-      const target = Math.max(0, Number(startParaIdx) || 0)
-      this._trueResumeTarget = target
-      const loadId = this._chapterLoadId
-      // 读到"续读段 + 一屏余量"或章末，保证进章后可滚动（否则短内容 onscrollbottom 不触发会卡）
-      this.fillTrueList(loadId, target + TRUE_FILL_AHEAD, () => {
-        if (this._chapterLoadId !== loadId) return
-        const base = this._trueBase || 0
-        this.currentPageIndex = Math.min(
-          target,
-          Math.max(base, base + this.paragraphs.length - 1)
-        )
-        this._trueResumeTarget = null
-        this.isLoading = false
-        this.entryType = ''
-        // 章首若有"返回上一章"标记(它是列表第0项)，段号需 +1 才是列表下标
-        // 列表下标 = 段号 + 顶部占位项(1) + 章首"上一章"标记(trueHasPrev)
-        const idx =
-          Math.max(0, this.currentPageIndex - base) +
-          1 +
-          (this.trueHasPrev ? 1 : 0)
-        setTimeout(() => {
-          if (this._chapterLoadId !== loadId) return
-          const el = this.$element && this.$element('trueList')
-          if (el && el.scrollTo) el.scrollTo({ index: idx })
-          this.focusCurrentScroll(60)
-        }, 60)
-        this.saveProgressThrottled()
-      })
-    },
-    readTrueSlice(loadId, done) {
-      // 从 _trueByteCursor 顺序读取→UTF-8 安全解码→拼上块半截段→按源换行拆段→追加到尾部。
-      if (this._trueBusy || this._trueChapterDone) {
-        if (done) done()
-        return
-      }
-      this._trueBusy = true
-      const cursor = this._trueByteCursor
-      const readStart = Math.max(0, cursor - PAGE_LOOKBACK_BYTES)
-      const localStart = cursor - readStart
-      const readLength = PAGE_BYTES + PAGE_LOOKBACK_BYTES + PAGE_EXTRA_BYTES
-      file.readArrayBuffer({
-        uri: this._filePath,
-        position: readStart,
-        length: readLength,
-        success: (res) => {
-          if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
-            this._trueBusy = false
-            return
-          }
-          const raw = res.buffer || new Uint8Array(0)
-          const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
-          const hasBytes = bytes.length > localStart
-          const rawText = hasBytes
-            ? decodeFixedBytes(bytes, localStart, TRUE_SCROLL_CHUNK_BYTES)
-            : ''
-          const isEOF = !(
-            bytes.length >= readLength ||
-            bytes.length > localStart + TRUE_SCROLL_CHUNK_BYTES
-          )
-          const full = (this._trueTailBuffer || '') + rawText
-          let head, tail
-          if (isEOF || !hasBytes) {
-            head = full
-            tail = ''
-          } else {
-            const nl = full.lastIndexOf('\n')
-            head = nl >= 0 ? full.slice(0, nl) : ''
-            tail = nl >= 0 ? full.slice(nl + 1) : full
-            // 保护：超长无换行行会无限堆积拖垮渲染，累计超阈值强制成段
-            if (!head && tail.length > 2000) {
-              head = tail
-              tail = ''
-            }
-          }
-          this._trueTailBuffer = tail
-          const segs = this.splitTrueParagraphs(head)
-          if (segs.length > 0) {
-            const items = []
-            for (let i = 0; i < segs.length; i++) {
-              this._trueParaSeq = (this._trueParaSeq || 0) + 1
-              items.push({ text: segs[i], tid: this._trueParaSeq })
-            }
-            this.paragraphs.push.apply(this.paragraphs, items)
-          }
-          this._trueByteCursor = cursor + TRUE_SCROLL_CHUNK_BYTES
-          this.trimTrueHead()
-          if (isEOF || !hasBytes) {
-            this._trueChapterDone = true
-            // 本章读尽：末尾亮出"点此读下一章"标记（不自动翻章，防误触）
-            this.trueChapterEnded = true
-            const isLast =
-              this.totalChapters > 0 &&
-              this.currentChapter >= this.totalChapters - 1
-            this.trueEndText = isLast
-              ? '—— 已经是最后一章 ——'
-              : '—— 本章已读完，点此进入下一章 ——'
-          }
-          this._trueBusy = false
-          this.saveProgressThrottled()
-          if (done) done()
-        },
-        fail: () => {
-          if (this._chapterLoadId !== loadId) {
-            this._trueBusy = false
-            return
-          }
-          if (!this.paragraphs || this.paragraphs.length === 0) {
-            this._trueParaSeq = (this._trueParaSeq || 0) + 1
-            this.paragraphs = [
-              {
-                text: '　　该章节尚未下载，请打开手机端 OrbitV 应用继续下载后续章节。',
-                tid: this._trueParaSeq,
-              },
-            ]
-          }
-          this._trueChapterDone = true
-          this._trueChapterMissing = true
-          this._trueBusy = false
-          this.isLoading = false
-          if (done) done()
-        },
-      })
-    },
-    handleTrueListBottom() {
-      // <list> 滚到底：
-      // 本章没读完→循环补读到列表够长（保证仍可滚动，并化解"超长无换行行使列表不增长"的停滞）；
-      // 本章已读完→【不自动翻章】，末尾"点此读下一章"由用户点击 goNextTrueChapter 决定，防误触跳章
-      if (!this.trueScrollBeta || this._trueBusy || this._trueFilling) return
-      if (this._trueChapterDone) return
-      const loadId = this._chapterLoadId
-      this.fillTrueList(
-        loadId,
-        (this._trueBase || 0) + this.paragraphs.length + TRUE_FILL_AHEAD,
-        () => {}
-      )
-    },
-    goNextTrueChapter() {
-      // 章尾"点此读下一章"标记的点击处理：只有明确点击才翻章（触底不再自动翻）
-      if (!this.trueScrollBeta || this._trueBusy || this._trueFilling) return
-      const next = this.currentChapter + 1
-      if (this.totalChapters > 0 && next >= this.totalChapters) {
-        prompt.showToast({ message: '已经是最后一章了' })
-        return
-      }
-      // 复用 loadChapter：isLoading 全屏"加载中"作明确过渡 → resetChapterState → startTrueList 从新章顶部
-      this.loadChapter(next, 0)
-    },
-    goPrevTrueChapter() {
-      // 章首"点此返回上一章"标记的点击处理：回到上一章顶部
-      if (!this.trueScrollBeta || this._trueBusy || this._trueFilling) return
-      if (this.currentChapter <= 0) {
-        prompt.showToast({ message: '已经是第一章了' })
-        return
-      }
-      this.loadChapter(this.currentChapter - 1, 0)
-    },
-    handleTrueListScroll(evt) {
-      // <list> 的 scrollindex 事件（onscrollindex）：回传可视范围首/末项下标，用首项近似当前可见段号
-      if (!evt || !this.trueScrollBeta) return
-      // 顶部占位项(1) + 章首"上一章"标记(trueHasPrev)，可视首项下标减去它才是段在数组里的下标
-      const pad = 1 + (this.trueHasPrev ? 1 : 0)
-      const base = this._trueBase || 0
-      const first =
-        typeof evt.first === 'number'
-          ? evt.first
-          : typeof evt.index === 'number'
-            ? evt.index
-            : this.currentPageIndex - base + pad
-      const firstPara = Math.max(
-        0,
-        Math.min(first - pad, Math.max(0, this.paragraphs.length - 1))
-      )
-      const last =
-        typeof evt.last === 'number' ? evt.last : first
-      const lastPara = Math.max(
-        0,
-        Math.min(last - pad, Math.max(0, this.paragraphs.length - 1))
-      )
-      // 段号 = 基址 + 数组下标（删头回收后数组下标前移，基址补上差值，段号仍连续）
-      const idx = base + firstPara
-      if (idx !== this.currentPageIndex) {
-        this.currentPageIndex = idx
-        this.saveProgressThrottled()
-      }
-      if (
-        !this._trueChapterDone &&
-        !this._trueBusy &&
-        !this._trueFilling &&
-        lastPara >= this.paragraphs.length - 1 - TRUE_PREFETCH_REMAINING
-      ) {
-        const loadId = this._chapterLoadId
-        this.fillTrueList(
-          loadId,
-          base + this.paragraphs.length + TRUE_FILL_AHEAD,
-          () => {}
-        )
-      }
-    },
-    trimTrueHead() {
-      // 读取端回收：续读加载期间也只保留目标附近的内容，避免先把整章段落都交给视图层。
-      if (this.paragraphs.length <= TRUE_MAX_PARAS) return
-      const base = this._trueBase || 0
-      const focus = this.isLoading
-        ? Math.max(base, Number(this._trueResumeTarget) || 0)
-        : this.currentPageIndex || 0
-      const visFirst = focus - base
-      if (visFirst <= TRUE_KEEP_BEHIND) return
-      const availableDrop = Math.max(
-        0,
-        this.paragraphs.length - TRUE_KEEP_BEHIND
-      )
-      const drop = Math.min(visFirst - TRUE_KEEP_BEHIND, availableDrop)
-      if (drop <= 0) return
-      this._trueBase = base + drop
-      this.paragraphs = this.paragraphs.slice(drop)
-      if (this.isLoading) return
-      const pad = 1 + (this.trueHasPrev ? 1 : 0)
-      const newIdx = TRUE_KEEP_BEHIND + pad
-      const loadId = this._chapterLoadId
-      setTimeout(() => {
-        if (!this.trueScrollBeta || this._chapterLoadId !== loadId) return
-        const el = this.$element && this.$element('trueList')
-        if (el && el.scrollTo) {
-          el.scrollTo({ index: newIdx, behavior: 'instant' })
-        }
-      }, 0)
-    },
-    makeTrueScrollChunk(chunk) {
-      return {
-        chapter: Math.max(0, Number(chunk.chapter) || 0),
-        index: Math.max(0, Number(chunk.index) || 0),
-        text: chunk.text,
-        height: this.estimateTextHeight(chunk.text),
-      }
-    },
-    makeMissingTrueChunk(chapterIndex, chunkIndex) {
-      return {
-        chapter: Math.max(0, Number(chapterIndex) || 0),
-        index: Math.max(0, Number(chunkIndex) || 0),
-        text: '',
-        exists: false,
-        hasNext: false,
-      }
-    },
-    readTrueChunk(chapterIndex, chunkIndex, callback) {
-      if (typeof chunkIndex === 'function') {
-        callback = chunkIndex
-        chunkIndex = chapterIndex
-        chapterIndex = this.currentChapter
-      }
-      const chapter = Math.max(0, Number(chapterIndex) || 0)
-      const index = Math.max(0, Number(chunkIndex) || 0)
-      const key = this.getTrueChunkKey(chapter, index)
-      const cached = this._trueChunkCache[key]
-      if (cached) {
-        if (callback) callback(cached)
-        return
-      }
-      if (this.totalChapters > 0 && chapter >= this.totalChapters) {
-        if (callback) callback(this.makeMissingTrueChunk(chapter, index))
-        return
-      }
-
-      if (this._trueChunkReads[key]) {
-        this._trueChunkReads[key].push(callback)
-        return
-      }
-      this._trueChunkReads[key] = [callback]
-
-      const fixedStart = index * TRUE_SCROLL_CHUNK_BYTES
-      const readStart = Math.max(0, fixedStart - PAGE_LOOKBACK_BYTES)
-      const localStart = fixedStart - readStart
-      const readLength =
-        TRUE_SCROLL_CHUNK_BYTES + PAGE_LOOKBACK_BYTES + PAGE_EXTRA_BYTES
-      const loadId = this._chapterLoadId
-
-      file.readArrayBuffer({
-        uri: this.getTrueChapterPath(chapter),
-        position: readStart,
-        length: readLength,
-        success: (res) => {
-          if (this._chapterLoadId !== loadId) return
-          const raw = res.buffer || new Uint8Array(0)
-          const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
-          const hasBytes = bytes.length > localStart
-          const decodedText = hasBytes
-            ? decodeFixedBytes(bytes, localStart, TRUE_SCROLL_CHUNK_BYTES)
-            : ''
-          const text = cleanPageText(decodedText, index)
-          const chunk = {
-            chapter: chapter,
-            index: index,
-            text: text,
-            exists: hasBytes,
-            hasNext:
-              bytes.length >= readLength ||
-              bytes.length > localStart + TRUE_SCROLL_CHUNK_BYTES,
-          }
-          if (chunk.exists && !chunk.hasNext) {
-            this._trueLastChunkIndexCache[chapter] = index
-          }
-          this._trueChunkCache[key] = chunk
-          this.flushTrueChunkCallbacks(key, chunk)
-        },
-        fail: () => {
-          if (this._chapterLoadId !== loadId) return
-          const chunk = this.makeMissingTrueChunk(chapter, index)
-          this._trueChunkCache[key] = chunk
-          this.flushTrueChunkCallbacks(key, chunk)
-        },
-      })
-    },
-    flushTrueChunkCallbacks(key, chunk) {
-      const callbacks = this._trueChunkReads[key] || []
-      delete this._trueChunkReads[key]
-      for (let i = 0; i < callbacks.length; i++) {
-        if (callbacks[i]) callbacks[i](chunk)
-      }
-    },
-    rebuildTrueScrollText() {
-      const parts = []
-      for (let i = 0; i < this._trueChunks.length; i++) {
-        if (
-          i > 0 &&
-          this._trueChunks[i].chapter !== this._trueChunks[i - 1].chapter
-        ) {
-          parts.push('\n\n')
-        }
-        parts.push(this._trueChunks[i].text || '')
-      }
-      this.currentPageText = parts.join('')
-    },
-    getTrueFirstChunk() {
-      if (!this._trueChunks || this._trueChunks.length === 0) return null
-      return this._trueChunks[0]
-    },
-    getTrueLastChunk() {
-      if (!this._trueChunks || this._trueChunks.length === 0) return null
-      return this._trueChunks[this._trueChunks.length - 1]
-    },
-    updateTrueScrollIndex() {
-      const first = this.getTrueFirstChunk()
-      if (!first) return
-      const nextChapter = Math.max(0, Number(first.chapter) || 0)
-      const chapterChanged = this.currentChapter !== nextChapter
-      this.currentChapter = nextChapter
-      this.currentPageIndex = Math.max(0, Number(first.index) || 0)
-      if (chapterChanged) this.updateTitle(this.currentChapter)
-    },
-    showTrueScrollWindow(chapterIndex, chunkIndex) {
-      if (chunkIndex == null) {
-        chunkIndex = chapterIndex
-        chapterIndex = this.currentChapter
-      }
-      const chapter = Math.max(0, Number(chapterIndex) || 0)
-      const index = Math.max(0, Number(chunkIndex) || 0)
-      this.readTrueChunk(chapter, index, (chunk) => {
-        if (!this.trueScrollBeta) {
-          this.currentChapter = chapter
-          this.showPage(Math.floor(index * TRUE_SCROLL_CHUNK_BYTES / PAGE_BYTES))
-          return
-        }
-        if (!chunk || !chunk.exists) {
-          if (index > 0) {
-            this.showTrueScrollWindow(chapter, 0)
-          } else {
-            this.currentPageText =
-              '该章节尚未下载\n\n请打开手机端 OrbitV 应用，进入本书详情页继续下载后续章节。'
-            this.currentPageIndex = 0
-            this.isLoading = false
-          }
-          return
-        }
-
-        this._trueChunks = [this.makeTrueScrollChunk(chunk)]
-        this._trueEndOfChapter = false
-        this.currentChapter = chapter
-        this.currentPageIndex = index
-        this.forceScrollTo(0)
-        this._lastScrollY = 0
-        this._autoScrollTop = 0
-        this._pageAtBottom = false
-        this.updateTitle(this.currentChapter)
-        this.rebuildTrueScrollText()
-        this.isLoading = false
-        this.entryType = ''
-        this.refreshScrollMetricsSoon()
-        this.focusCurrentScroll(100)
-        this.saveProgressThrottled()
-        this.ensureTrueScrollAhead(true)
-        this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
-        this.resumeAutoMode(500)
-      })
-    },
-    preloadTrueScrollCache() {
-      if (!this._trueChunks || this._trueChunks.length === 0) return
-      this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
-      this.trimTrueChunkCache()
-    },
-    trimTrueChunkCache() {
-      const first = this.getTrueFirstChunk()
-      const last = this.getTrueLastChunk()
-      if (!first || !last) return
-      const visible = {}
-      for (let i = 0; i < this._trueChunks.length; i++) {
-        const item = this._trueChunks[i]
-        visible[this.getTrueChunkKey(item.chapter, item.index)] = true
-      }
-      const minChapter = Math.max(0, first.chapter - 1)
-      const maxChapter = last.chapter + 1
-      const minIndex = Math.max(0, first.index - TRUE_SCROLL_PREFETCH_BEHIND)
-      const maxIndex = last.index + TRUE_SCROLL_PREFETCH_AHEAD
-      const prevLastIndex = this._trueLastChunkIndexCache[first.chapter - 1]
-      for (const key in this._trueChunkCache) {
-        if (visible[key]) continue
-        const parts = key.split(':')
-        const chapter = Number(parts[0])
-        const index = Number(parts[1])
-        let keep = false
-        if (
-          chapter === first.chapter &&
-          index >= minIndex &&
-          (first.chapter !== last.chapter || index <= maxIndex)
-        ) {
-          keep = true
-        } else if (
-          chapter === last.chapter &&
-          index <= maxIndex &&
-          (first.chapter !== last.chapter || index >= minIndex)
-        ) {
-          keep = true
-        } else if (chapter === last.chapter + 1 && index < TRUE_SCROLL_PREFETCH_AHEAD) {
-          keep = true
-        } else if (
-          chapter === first.chapter - 1 &&
-          typeof prevLastIndex === 'number' &&
-          index >= prevLastIndex - TRUE_SCROLL_PREFETCH_BEHIND
-        ) {
-          keep = true
-        } else if (chapter < minChapter || chapter > maxChapter) {
-          keep = false
-        }
-        if (keep) continue
-        delete this._trueChunkCache[key]
-      }
-    },
-    getTrueScrollRenderLimit() {
-      return this._maxScrollTop <= 1
-        ? TRUE_SCROLL_FILL_CHUNKS
-        : TRUE_SCROLL_RENDER_CHUNKS
-    },
-    preloadTrueScrollAheadCache(count) {
-      if (!this.trueScrollBeta || !this._readerActive) return
-      if (this._truePreloadBusy) return
-      const last = this.getTrueLastChunk()
-      if (!last || this._trueEndOfChapter) return
-
-      let remain = Math.max(1, Number(count) || TRUE_SCROLL_PREFETCH_AHEAD)
-      let cursorChapter = last.chapter
-      let cursorIndex = last.index
-      const loadId = this._chapterLoadId
-      const seq = (this._truePreloadSeq || 0) + 1
-      this._truePreloadSeq = seq
-      this._truePreloadBusy = true
-
-      const step = () => {
-        this._truePreloadTimer = null
-        if (
-          !this.trueScrollBeta ||
-          !this._readerActive ||
-          this._chapterLoadId !== loadId ||
-          this._truePreloadSeq !== seq
-        ) {
-          this._truePreloadBusy = false
-          return
-        }
-        if (remain <= 0) {
-          this._truePreloadBusy = false
-          this.trimTrueChunkCache()
-          return
-        }
-
-        this.getNextTrueChunk(cursorChapter, cursorIndex, (chunk) => {
-          if (
-            !this.trueScrollBeta ||
-            !this._readerActive ||
-            this._chapterLoadId !== loadId ||
-            this._truePreloadSeq !== seq
-          ) {
-            this._truePreloadBusy = false
-            return
-          }
-          if (!chunk || !chunk.exists) {
-            this._truePreloadBusy = false
-            this.trimTrueChunkCache()
-            return
-          }
-          cursorChapter = chunk.chapter
-          cursorIndex = chunk.index
-          remain--
-          this._truePreloadTimer = setTimeout(step, 24)
-        })
-      }
-
-      this._truePreloadTimer = setTimeout(step, 20)
-    },
-    getNextTrueChunk(chapterIndex, chunkIndex, callback) {
-      const chapter = Math.max(0, Number(chapterIndex) || 0)
-      const index = Math.max(0, Number(chunkIndex) || 0)
-      this.readTrueChunk(chapter, index + 1, (chunk) => {
-        if (chunk && chunk.exists) {
-          callback(chunk)
-          return
-        }
-        this._trueLastChunkIndexCache[chapter] = index
-        const nextChapter = chapter + 1
-        if (this.totalChapters > 0 && nextChapter >= this.totalChapters) {
-          callback(null)
-          return
-        }
-        this.readTrueChunk(nextChapter, 0, (nextChunk) => {
-          callback(nextChunk && nextChunk.exists ? nextChunk : null)
-        })
-      })
-    },
-    getPrevTrueChunk(chapterIndex, chunkIndex, callback) {
-      const chapter = Math.max(0, Number(chapterIndex) || 0)
-      const index = Math.max(0, Number(chunkIndex) || 0)
-      if (index > 0) {
-        this.readTrueChunk(chapter, index - 1, (chunk) => {
-          callback(chunk && chunk.exists ? chunk : null)
-        })
-        return
-      }
-      if (chapter <= 0) {
-        callback(null)
-        return
-      }
-      const prevChapter = chapter - 1
-      const lastIndex = this._trueLastChunkIndexCache[prevChapter]
-      if (typeof lastIndex !== 'number' || lastIndex < 0) {
-        callback(null)
-        return
-      }
-      this.readTrueChunk(prevChapter, lastIndex, (chunk) => {
-        callback(chunk && chunk.exists ? chunk : null)
-      })
-    },
-    ensureTrueScrollAhead(force) {
-      if (!this.trueScrollBeta || this._trueWindowBusy || this._trueEndOfChapter) return
-      if (!this._trueChunks || this._trueChunks.length === 0) return
-
-      const viewport = this.estimateViewportHeight()
-      const nearBottom =
-        this._maxScrollTop - this._lastScrollY <
-        Math.max(TRUE_SCROLL_EDGE_BUFFER, viewport * TRUE_SCROLL_AHEAD_VIEWPORTS)
-      const needFill = this._trueChunks.length < this.getTrueScrollRenderLimit()
-      if (!force && !needFill && !nearBottom) {
-        return
-      }
-      const now = Date.now()
-      if (!force && now - (this._trueLastAheadAt || 0) < 220) return
-      this._trueLastAheadAt = now
-      this.appendTrueScrollChunk(force || needFill || nearBottom)
-    },
-    appendTrueScrollChunk(force) {
-      if (this._trueWindowBusy || this._trueEndOfChapter) return
-      const renderLimit = this.getTrueScrollRenderLimit()
-      const firstHeight = this._trueChunks[0] ? this._trueChunks[0].height || 0 : 0
-      const canDropHead = this._lastScrollY > firstHeight + 60
-      const viewport = this.estimateViewportHeight()
-      const nearBottom =
-        this._maxScrollTop - this._lastScrollY <
-        Math.max(TRUE_SCROLL_EDGE_BUFFER, viewport * TRUE_SCROLL_AHEAD_VIEWPORTS)
-      if (this._trueChunks.length >= TRUE_SCROLL_HARD_CHUNKS && !canDropHead) return
-      if (this._trueChunks.length >= renderLimit && !canDropHead && !nearBottom) return
-
-      const last = this.getTrueLastChunk()
-      if (!last) return
-      const loadId = this._chapterLoadId
-      this._trueWindowBusy = true
-      this.getNextTrueChunk(last.chapter, last.index, (chunk) => {
-        if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
-          this._trueWindowBusy = false
-          return
-        }
-        if (!chunk || !chunk.exists) {
-          this._trueEndOfChapter = true
-          this._trueWindowBusy = false
-          return
-        }
-
-        this._trueEndOfChapter = false
-        this._trueChunks.push(this.makeTrueScrollChunk(chunk))
-        if (this._trueCommitTimer) clearTimeout(this._trueCommitTimer)
-        this._trueCommitTimer = setTimeout(() => {
-          this._trueCommitTimer = null
-          if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
-            this._trueWindowBusy = false
-            return
-          }
-          let removedHeight = 0
-          while (
-            this._trueChunks.length > renderLimit &&
-            this._lastScrollY > ((this._trueChunks[0] && this._trueChunks[0].height) || 0) + 60
-          ) {
-            const removed = this._trueChunks.shift()
-            removedHeight += removed && removed.height ? removed.height : 0
-          }
-          while (this._trueChunks.length > TRUE_SCROLL_HARD_CHUNKS) {
-            this._trueChunks.pop()
-          }
-          if (removedHeight > 0) {
-            const nextTop = Math.max(0, Math.round((this._lastScrollY || 0) - removedHeight))
-            this._lastScrollY = nextTop
-            this._autoScrollTop = nextTop
-            this.scrollTop = nextTop
-          }
-          this.rebuildTrueScrollText()
-          this.updateTrueScrollIndex()
-          this.refreshScrollMetricsSoon()
-          this.saveProgressThrottled()
-          this._trueWindowBusy = false
-          this.trimTrueChunkCache()
-          this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
-          if (this.autoMode && !this._autoTimer) this.resumeAutoMode(180)
-          if (this._trueChunks.length < this.getTrueScrollRenderLimit()) {
-            setTimeout(() => {
-              if (this._chapterLoadId === loadId) this.ensureTrueScrollAhead(true)
-            }, 120)
-          }
-        }, TRUE_SCROLL_COMMIT_DELAY)
-      })
-    },
-    ensureTrueScrollBehind(force) {
-      if (!this.trueScrollBeta || this._trueWindowBusy) return
-      if (!this._trueChunks || this._trueChunks.length === 0) return
-      if (!force && this._lastScrollY > 90) return
-      const now = Date.now()
-      if (!force && now - (this._trueLastBehindAt || 0) < 350) return
-      this._trueLastBehindAt = now
-      this.prependTrueScrollChunk()
-    },
-    prependTrueScrollChunk() {
-      if (this._trueWindowBusy) return
-      const first = this.getTrueFirstChunk()
-      if (!first) return
-      const loadId = this._chapterLoadId
-      this._trueWindowBusy = true
-      this.getPrevTrueChunk(first.chapter, first.index, (chunk) => {
-        if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
-          this._trueWindowBusy = false
-          return
-        }
-        if (!chunk || !chunk.exists) {
-          this._trueWindowBusy = false
-          return
-        }
-
-        const item = this.makeTrueScrollChunk(chunk)
-        this._trueChunks.unshift(item)
-        if (this._trueCommitTimer) clearTimeout(this._trueCommitTimer)
-        this._trueCommitTimer = setTimeout(() => {
-          this._trueCommitTimer = null
-          if (this._chapterLoadId !== loadId || !this.trueScrollBeta) {
-            this._trueWindowBusy = false
-            return
-          }
-          while (this._trueChunks.length > TRUE_SCROLL_HARD_CHUNKS) {
-            this._trueChunks.pop()
-          }
-          const nextTop = Math.max(0, Math.round((this._lastScrollY || 0) + item.height))
-          this._lastScrollY = nextTop
-          this._autoScrollTop = nextTop
-          this.scrollTop = nextTop
-          this._trueEndOfChapter = false
-          this.rebuildTrueScrollText()
-          this.updateTrueScrollIndex()
-          this.refreshScrollMetricsSoon()
-          this.saveProgressThrottled()
-          this._trueWindowBusy = false
-          this.trimTrueChunkCache()
-          this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
-          if (this.autoMode && !this._autoTimer) this.resumeAutoMode(180)
-        }, TRUE_SCROLL_COMMIT_DELAY)
-      })
-    },
-    trimTrueScrollWindow(force) {
-      if (!this.trueScrollBeta) return
-      if (force) {
-        this.ensureTrueScrollAhead(false)
-        if (this._lastScrollY < 40) this.ensureTrueScrollBehind(false)
-      }
-    },
-    handleTrueScroll(scrollY) {
-      this._lastScrollY = Math.max(0, scrollY || 0)
-      if (!this._autoTimer) this._autoScrollTop = this._lastScrollY
-      const now = Date.now()
-      if (now - (this._trueLastEnsureAt || 0) < TRUE_SCROLL_ENSURE_THROTTLE) return
-      this._trueLastEnsureAt = now
-      const viewport = this.estimateViewportHeight()
-      this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
-      if (this._lastScrollY < TRUE_SCROLL_EDGE_BUFFER) {
-        this.ensureTrueScrollBehind(false)
-      }
-      if (
-        this._maxScrollTop - this._lastScrollY <
-        Math.max(TRUE_SCROLL_EDGE_BUFFER, viewport * TRUE_SCROLL_AHEAD_VIEWPORTS)
-      ) {
-        this.ensureTrueScrollAhead(false)
-      }
-    },
     nextPage(fromAuto) {
       if (this.isLoading) return
       if (!fromAuto) {
         this.pauseAutoMode()
         this.syncScrollTopBeforePageTurn()
-      }
-      if (this.trueScrollBeta) {
-        this.resumeAutoMode(300)
-        return
       }
       if (
         !fromAuto &&
@@ -2433,10 +1428,6 @@
       if (this.isLoading) return
       this.pauseAutoMode()
       this.syncScrollTopBeforePageTurn()
-      if (this.trueScrollBeta) {
-        this.resumeAutoMode(300)
-        return
-      }
       if (this.pageMode && this.pageModeSliceIndex > 0) {
         this._returnChapterOnNext = null
         this.applyPageModeSlice(this.pageModeSliceIndex - 1)
@@ -2523,27 +1514,7 @@
       }
       return count * lh + 24
     },
-    estimateTrueScrollHeight() {
-      if (!this._trueChunks || this._trueChunks.length === 0) return 0
-      let height = 24
-      for (let i = 0; i < this._trueChunks.length; i++) {
-        height += this._trueChunks[i].height || 0
-        if (
-          i > 0 &&
-          this._trueChunks[i].chapter !== this._trueChunks[i - 1].chapter
-        ) {
-          height += (parseInt(this.readerStyle.lineHeight) || 48) * 2
-        }
-      }
-      return height
-    },
     estimateMaxScrollTop() {
-      if (this.trueScrollBeta) {
-        return Math.max(
-          0,
-          this.estimateTrueScrollHeight() - this.estimateViewportHeight()
-        )
-      }
       return Math.max(
         0,
         this.estimateTextHeight(this.currentPageText) - this.estimateViewportHeight()
@@ -2552,7 +1523,7 @@
     refreshScrollMetricsSoon() {
       this._maxScrollTop = this.estimateMaxScrollTop()
       if (this._scrollMetricTimer) clearTimeout(this._scrollMetricTimer)
-      const delay = this.trueScrollBeta ? 180 : 80
+      const delay = 80
       this._scrollMetricTimer = setTimeout(() => {
         this._scrollMetricTimer = null
         this.refreshScrollMetrics()
@@ -2567,23 +1538,12 @@
       }
       el.getScrollRect({
         success: (res) => {
-          const estimated = this.estimateMaxScrollTop()
           const height = normalizeNumber(res && res.height, 0)
-          const measured = Math.max(0, height - this.estimateViewportHeight())
-          const maxTop = this.trueScrollBeta
-            ? Math.max(measured, estimated)
-            : measured
+          const maxTop = Math.max(0, height - this.estimateViewportHeight())
           this._maxScrollTop = maxTop
           if (maxTop <= 1) {
             this._pageAtBottom = true
-            if (this.trueScrollBeta) {
-              this.ensureTrueScrollAhead(true)
-              this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
-            } else if (this.autoMode) {
-              this.scheduleAutoTurn()
-            }
-          } else if (this.trueScrollBeta && this.autoMode && !this._autoTimer) {
-            this.resumeAutoMode(120)
+            if (this.autoMode) this.scheduleAutoTurn()
           }
         },
       })
@@ -2617,21 +1577,6 @@
         clearTimeout(this._autoResumeTimer)
         this._autoResumeTimer = null
       }
-      if (this._trueNextChapterTimer) {
-        clearTimeout(this._trueNextChapterTimer)
-        this._trueNextChapterTimer = null
-      }
-      if (this._truePreloadTimer) {
-        clearTimeout(this._truePreloadTimer)
-        this._truePreloadTimer = null
-      }
-      this._truePreloadBusy = false
-      this._truePreloadSeq = (this._truePreloadSeq || 0) + 1
-      if (this._trueCommitTimer) {
-        clearTimeout(this._trueCommitTimer)
-        this._trueCommitTimer = null
-        this._trueWindowBusy = false
-      }
       if (this._scrollMetricTimer) {
         clearTimeout(this._scrollMetricTimer)
         this._scrollMetricTimer = null
@@ -2643,14 +1588,6 @@
       if (this._autoResumeTimer) {
         clearTimeout(this._autoResumeTimer)
         this._autoResumeTimer = null
-      }
-      if (this._trueNextChapterTimer) {
-        clearTimeout(this._trueNextChapterTimer)
-        this._trueNextChapterTimer = null
-      }
-      if (!this.trueScrollBeta && this._truePreloadTimer) {
-        clearTimeout(this._truePreloadTimer)
-        this._truePreloadTimer = null
       }
     },
     resumeAutoMode(delay) {
@@ -2664,10 +1601,6 @@
     startAutoScroll() {
       this.clearAutoTimer()
       if (!this.canAutoRun()) return
-      if (this.trueScrollBeta) {
-        // 新 <list> 真滚动暂不支持自动滚动（无像素级 scrollTop 控制），此模式下不启用自动阅读
-        return
-      }
       if (this.pageMode) {
         this.scheduleAutoTurn()
         return
@@ -2685,10 +1618,6 @@
     runAutoScrollTick() {
       if (!this.canAutoRun()) {
         this.clearAutoTimer()
-        return
-      }
-      if (this.trueScrollBeta) {
-        this.runTrueScrollTick()
         return
       }
       if (this.pageMode) {
@@ -2719,49 +1648,6 @@
       }
       if (this._pageAtBottom) {
         this.scheduleAutoTurn()
-      }
-    },
-    runTrueScrollTick() {
-      const now = Date.now()
-      let elapsed = now - (this._lastAutoTickAt || now)
-      if (elapsed <= 0 || elapsed > 300) elapsed = AUTO_TICK_MS
-      this._lastAutoTickAt = now
-
-      const viewport = this.estimateViewportHeight()
-      const edge = Math.max(
-        TRUE_SCROLL_EDGE_BUFFER,
-        viewport * TRUE_SCROLL_AHEAD_VIEWPORTS
-      )
-      this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
-      if (this._maxScrollTop - this._lastScrollY < edge) {
-        this.ensureTrueScrollAhead(false)
-      }
-
-      if (this._maxScrollTop <= 1) {
-        if (this._trueEndOfChapter) this.clearAutoTimer()
-        else this.ensureTrueScrollAhead(true)
-        return
-      }
-
-      let current = normalizeNumber(this._autoScrollTop, this._lastScrollY || 0)
-      if (current > this._maxScrollTop) current = this._maxScrollTop
-      if (current >= this._maxScrollTop - 1) {
-        if (this._trueEndOfChapter) this.clearAutoTimer()
-        else this.ensureTrueScrollAhead(true)
-        return
-      }
-
-      const speed = this.normalizeSpeed(this.autoScrollSpeed, 8)
-      let next = current + (speed * elapsed) / 1000
-      if (next > this._maxScrollTop) next = this._maxScrollTop
-      this._autoScrollTop = next
-      const rounded = Math.round(next)
-      if (rounded !== this.scrollTop) {
-        this.scrollTop = rounded
-        this._lastScrollY = rounded
-      }
-      if (this._maxScrollTop - this._lastScrollY < edge) {
-        this.ensureTrueScrollAhead(false)
       }
     },
     scheduleAutoTurn() {
@@ -2840,7 +1726,7 @@
       this._swiperResetting = true
       this.resetPageSwipe()
 
-      if (this.isLoading || this.trueScrollBeta || this.showReadTip) {
+      if (this.isLoading || this.showReadTip) {
         this.resumeAutoMode(400)
       } else {
         this.triggerManualTurn(() => this.nextPage(false))
@@ -2854,10 +1740,6 @@
     handleScroll(evt) {
       if (!evt) return
       const y = normalizeNumber(evt.scrollY, 0)
-      if (this.trueScrollBeta) {
-        this.handleTrueScroll(y)
-        return
-      }
       if (this.pageMode) {
         this._lastScrollY = 0
         this._autoScrollTop = 0
@@ -2873,11 +1755,6 @@
       }
     },
     handleScrollBottom() {
-      if (this.trueScrollBeta) {
-        this.ensureTrueScrollAhead(true)
-        this.preloadTrueScrollAheadCache(TRUE_SCROLL_PREFETCH_AHEAD)
-        return
-      }
       if (this.pageMode) {
         if (this.autoMode && !this._readerTouching) this.scheduleAutoTurn()
         return
@@ -2894,7 +1771,7 @@
       this.focusCurrentScroll(0)
       // 预取已在进页时完成；仅当预览尚未就绪时补一次，
       // 避免每次手指按下都重复解码相邻页、卡住滚动手势起点
-      if (!this.trueScrollBeta && !this.isLoading && !this.nextPageText) {
+      if (!this.isLoading && !this.nextPageText) {
         this.preloadAround(this.currentPageIndex)
         this.refreshSwipePreviewTexts()
       }
@@ -2919,9 +1796,7 @@
       let changedPage = false
 
       this._readerTouching = false
-      if (this.trueScrollBeta) {
-        this.saveProgressThrottled()
-      } else if (isTap && this._touchX <= edge) {
+      if (isTap && this._touchX <= edge) {
         changedPage = true
         this.triggerManualTurn(() => this.prevPage())
       } else if (isTap && this._touchX >= width - edge) {
@@ -3073,7 +1948,6 @@
       for (let i = 0; i < count; i++) {
         list.push({ title: `第 ${start + i + 1} 章`, index: start + i })
       }
-      this.catalogChapters = list
       const uri = `internal://files/catalog_titles_${this.bookId}_${pageNum}.json`
       file.readText({
         uri: uri,
@@ -3085,9 +1959,9 @@
               for (let i = 0; i < titles.length && i < list.length; i++) {
                 if (titles[i]) list[i].title = titles[i]
               }
-              this.catalogChapters = list.slice()
             }
           } catch (e) {}
+          this.catalogChapters = list.slice()
         },
         fail: () => {},
       })
@@ -3137,7 +2011,7 @@
     },
     saveProgressThrottled(forceWhenHidden) {
       if (!this._readerActive || !this.bookId || this._saveTimer) return
-      const delay = this.trueScrollBeta ? 3500 : 1800
+      const delay = 1800
       this._saveTimer = setTimeout(() => {
         this._saveTimer = null
         this.saveProgress(!!forceWhenHidden)
@@ -3156,10 +2030,8 @@
     },
     buildProgressMeta() {
       const now = Date.now()
-      const pageIndex = this.trueScrollBeta
-        ? Math.floor((this._trueByteCursor || 0) / PAGE_BYTES)
-        : this.currentPageIndex
-      const scrollTop = this.trueScrollBeta || this.pageMode
+      const pageIndex = this.currentPageIndex
+      const scrollTop = this.pageMode
         ? 0
         : Math.max(0, Math.round(normalizeNumber(this._lastScrollY, 0)))
       return {
@@ -3168,20 +2040,12 @@
         chapterCount: this.totalChapters,
         currentChapter: this.currentChapter,
         isOffline: false,
-        progressMode: this.trueScrollBeta
-          ? 'trueScroll'
-          : this.pageMode
-            ? 'page'
-            : 'chunk',
+        progressMode: this.pageMode ? 'page' : 'chunk',
         lastReadAt: now,
         updatedAt: now,
-        trueParaIndex: this.trueScrollBeta ? this.currentPageIndex : undefined,
-        trueChunkIndex: undefined,
         chunkPageIndex: pageIndex,
         pageIndex: pageIndex,
-        pageStartByte: this.trueScrollBeta
-          ? this._trueByteCursor || 0
-          : this.currentPageIndex * PAGE_BYTES,
+        pageStartByte: this.currentPageIndex * PAGE_BYTES,
         scrollTop: scrollTop,
         pageModeChunkIndex: this.pageMode ? this.currentPageIndex : undefined,
         pageModeSliceIndex: this.pageMode ? this.pageModeSliceIndex : undefined,
@@ -3312,31 +2176,6 @@
       width: 342px;
     }
   }
-  .true-para {
-    width: 100%;
-    flex-direction: column;
-    align-items: center;
-  }
-  .true-prev-item {
-    width: 100%;
-    justify-content: center;
-    align-items: center;
-    padding: 36px 20px 24px 20px;
-    @media screen and (device: watch-round) {
-      padding-top: 90px;
-    }
-  }
-  .true-end-item {
-    width: 100%;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    padding: 30px 20px 20px 20px;
-  }
-  .true-end {
-    text-align: center;
-    font-size: 26px;
-  }
   .tip-mask {
     position: absolute;
     width: 100%;
@@ -3374,7 +2213,7 @@
     justify-content: center;
     align-items: center;
   }
-  .tip-button.disabled {
+  .tip-button-disabled {
     opacity: 0.45;
   }
   @keyframes catFadeIn {
@@ -3513,7 +2352,7 @@
     line-height: 82px;
     height: 82px;
   }
-  .cat-chap.active {
+  .cat-chap-active {
     color: #3399ff;
     font-weight: bold;
   }
