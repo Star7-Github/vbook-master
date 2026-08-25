@@ -1266,15 +1266,15 @@
       this.resumeAutoMode(500)
 
       const target = Math.max(0, normalizeNumber(resumeScrollTop, 0))
-      if (target > 0) {
-        setTimeout(() => {
-          if (this._chapterLoadId !== loadId || this.pageMode) return
-          this.forceScrollTo(target)
-          this._lastScrollY = target
-          this._autoScrollTop = target
-          this.refreshScrollMetricsSoon()
-        }, 80)
-      }
+      // 手动滚动时 scrollTop 绑定值未必会跟着实际位置变化；新章节即使目标为 0，
+      // 也要在滚动组件重新绘制后主动触发一次定位，避免偶发停在上一章的底部。
+      setTimeout(() => {
+        if (this._chapterLoadId !== loadId || this.pageMode) return
+        this.forceScrollTo(target)
+        this._lastScrollY = target
+        this._autoScrollTop = target
+        this.refreshScrollMetricsSoon()
+      }, target > 0 ? 80 : 20)
     },
     prepareContinuousNext(callback) {
       const second = this._continuousSecond
