@@ -1413,7 +1413,6 @@
         this._continuousTransitioning = false
         setTimeout(() => {
           if (this._chapterLoadId === loadId && !this.pageMode) {
-            this.forceScrollTo(target)
             this.refreshScrollMetricsSoon()
             this.resumeAutoMode(320)
           }
@@ -1449,7 +1448,6 @@
           this._lastScrollY = target
           this._autoScrollTop = target
           this._continuousTransitioning = false
-          this.forceScrollTo(target)
           this.refreshScrollMetricsSoon()
           this.saveProgressThrottled()
         })
@@ -2807,6 +2805,7 @@
     width: 100%;
     flex-direction: column;
     align-items: center;
+    flex-shrink: 0;
   }
   .continuous-next-chapter {
     width: 180px;
