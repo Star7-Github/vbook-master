@@ -188,19 +188,25 @@
 
       <div
         if="{{!isLoading && readerHudVisible}}"
-        class="hud-top"
-        style="background-color: {{readerStyle.cardBgColor}}"
-        @click="toggleReaderHud">
-        <text style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
+        class="hud-top">
+        <div
+          class="hud-pill"
+          style="background-color: {{readerStyle.cardBgColor}}"
+          @click="toggleReaderHud">
+          <text style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
+        </div>
       </div>
       <div
         if="{{!isLoading && readerHudVisible}}"
-        class="hud-bottom"
-        style="background-color: {{readerStyle.cardBgColor}}"
-        @click="openCatalog">
-        <text style="color: {{readerStyle.dimColor}}">
-          {{ getReaderProgressText() }}
-        </text>
+        class="hud-bottom">
+        <div
+          class="hud-pill"
+          style="background-color: {{readerStyle.cardBgColor}}"
+          @click="openCatalog">
+          <text style="color: {{readerStyle.dimColor}}">
+            {{ getReaderProgressText() }}
+          </text>
+        </div>
       </div>
     </div>
 
@@ -3016,48 +3022,57 @@
   }
   .hud-top {
     position: absolute;
-    top: 0;
+    top: 12px;
     left: 0;
     width: 100%;
-    height: 52px;
+    height: 48px;
     justify-content: center;
     align-items: center;
-    opacity: 0.78;
     @media screen and (device: watch-round) {
-      height: 68px;
-    }
-    text {
-      font-size: 20px;
-      line-height: 52px;
-      text-align: center;
-      @media screen and (device: watch-round) {
-        line-height: 68px;
-      }
+      top: 16px;
+      height: 52px;
     }
   }
   .hud-bottom {
     position: absolute;
-    bottom: 0;
+    bottom: 12px;
     left: 0;
     width: 100%;
-    height: 56px;
+    height: 48px;
     justify-content: center;
     align-items: center;
-    opacity: 0.78;
     @media screen and (device: watch-round) {
-      height: 72px;
+      bottom: 16px;
+      height: 52px;
+    }
+  }
+  .hud-pill {
+    height: 48px;
+    min-width: 110px;
+    padding-left: 20px;
+    padding-right: 20px;
+    border-radius: 24px;
+    justify-content: center;
+    align-items: center;
+    opacity: 0.82;
+    @media screen and (device: watch-round) {
+      height: 52px;
+      border-radius: 26px;
     }
     text {
       font-size: 20px;
-      line-height: 56px;
+      line-height: 48px;
       text-align: center;
       @media screen and (device: watch-round) {
-        line-height: 72px;
+        line-height: 52px;
       }
     }
     :active {
       opacity: 0.45;
     }
+  }
+  .hud-bottom .hud-pill {
+    min-width: 172px;
   }
   .page-swiper {
     width: 100%;
