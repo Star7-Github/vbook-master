@@ -12,6 +12,7 @@
 
   const downloadTasks = {}
   const BATCH_SIZE = 2
+  const V3_CHUNK_BYTES = 8 * 1024
   const DOWNLOAD_TIMEOUT_MS = 60000
   let taskSequence = 0
 
@@ -123,6 +124,53 @@
         },
       })
     )
+  }
+
+  function writeArrayBuffer(uri, buffer, position) {
+    return new Promise((resolve) => {
+      file.writeArrayBuffer({
+        uri,
+        buffer,
+        position,
+        success: () => resolve(true),
+        fail: (data, code) => {
+          console.log(`[App] writeArrayBuffer fail: ${code}`)
+          resolve(false)
+        },
+      })
+    })
+  }
+
+  function moveFile(srcUri, dstUri) {
+    return new Promise((resolve) => {
+      file.move({
+        srcUri,
+        dstUri,
+        success: () => resolve(true),
+        fail: (data, code) => {
+          console.log(`[App] move file fail: ${code}`)
+          resolve(false)
+        },
+      })
+    })
+  }
+
+  function getResponseHeader(headers, name) {
+    const target = String(name || '').toLowerCase()
+    const source = headers || {}
+    for (const key in source) {
+      if (String(key).toLowerCase() === target) return source[key]
+    }
+    return null
+  }
+
+  function toUint8Array(data) {
+    if (data instanceof Uint8Array) return data
+    if (data && data.buffer instanceof ArrayBuffer) {
+      return new Uint8Array(data.buffer, data.byteOffset || 0, data.byteLength)
+    }
+    if (data instanceof ArrayBuffer) return new Uint8Array(data)
+    return null
   }
 
   // ====== 屏幕常亮控制 ======
@@ -406,6 +454,65 @@
     })
   }
 
+  // V3 的临时状态只记录当前章和已安全写入的字节数；每次小段落盘后才更新。
+  function getV3DownloadState(bookId) {
+    return new Promise((resolve) => {
+      storage.get({
+        key: `dl_v3_${bookId}`,
+        success: (value) => {
+          if (!value) {
+            resolve(null)
+            return
+          }
+          try {
+            const state = JSON.parse(value)
+            const chapter = Number(state && state.chapter)
+            const offset = Number(state && state.offset)
+            const chapterLength = Number(state && state.chapterLength)
+            if (
+              isFinite(chapter) &&
+              Math.floor(chapter) === chapter &&
+              isFinite(offset) &&
+              Math.floor(offset) === offset &&
+              isFinite(chapterLength) &&
+              Math.floor(chapterLength) === chapterLength &&
+              chapter >= 0 &&
+              offset >= 0 &&
+              chapterLength > 0 &&
+              offset <= chapterLength
+            ) {
+              resolve({ chapter, offset, chapterLength })
+              return
+            }
+          } catch (e) {}
+          resolve(null)
+        },
+        fail: () => resolve(null),
+      })
+    })
+  }
+
+  function setV3DownloadState(bookId, chapter, offset, chapterLength) {
+    return new Promise((resolve) => {
+      storage.set({
+        key: `dl_v3_${bookId}`,
+        value: JSON.stringify({ chapter, offset, chapterLength }),
+        success: () => resolve(true),
+        fail: () => resolve(false),
+      })
+    })
+  }
+
+  function clearV3DownloadState(bookId) {
+    return new Promise((resolve) => {
+      storage.delete({
+        key: `dl_v3_${bookId}`,
+        success: () => resolve(true),
+        fail: () => resolve(false),
+      })
+    })
+  }
+
   async function removeRootBookCaches(bookId) {
     const files = await listFiles('internal://files/')
     const catalogPrefix = `catalog_titles_${bookId}_`
@@ -426,6 +533,7 @@
 
   async function resetBookDownloadCache(bookId) {
     await clearDoneCount(bookId)
+    await clearV3DownloadState(bookId)
     await removeRootBookCaches(bookId)
     await deleteDir(`internal://files/book_data_${bookId}`)
   }
@@ -524,6 +632,165 @@
       }
     }
     return low
+  }
+
+  async function commitV3Chapter(dirPath, index, chapterLength, bookId) {
+    const finalUri = `${dirPath}/${index}.txt`
+    const partUri = `${dirPath}/${index}.part`
+    const finalInfo = await getFileInfo(finalUri)
+    if (finalInfo && Number(finalInfo.length) === chapterLength) {
+      await deleteFile(partUri)
+      return await clearV3DownloadState(bookId)
+    }
+
+    const partInfo = await getFileInfo(partUri)
+    if (!partInfo || Number(partInfo.length) !== chapterLength) return false
+
+    // 章节完成前始终只存在 .part；移动成功后才会成为阅读器可见的 .txt。
+    await deleteFile(finalUri)
+    if (!(await moveFile(partUri, finalUri))) return false
+    return await clearV3DownloadState(bookId)
+  }
+
+  /**
+   * V3：固定小段拉取，当前小段写入 .part 成功后才会请求下一段。
+   * 返回 unsupported 代表手机仍是旧版本，调用方无损回退到 V1 批量接口。
+   */
+  async function downloadV3Chapter(bookId, dirPath, index, totalCount, task) {
+    const finalUri = `${dirPath}/${index}.txt`
+    const partUri = `${dirPath}/${index}.part`
+    let state = await getV3DownloadState(bookId)
+    let offset = 0
+    let chapterLength = 0
+    let canFallback = true
+
+    if (state && state.chapter === index) {
+      const finishedFile = await getFileInfo(finalUri)
+      if (
+        finishedFile &&
+        Number(finishedFile.length) === Number(state.chapterLength)
+      ) {
+        if (!(await clearV3DownloadState(bookId))) {
+          throw new Error('下载进度保存失败，请稍后继续')
+        }
+        await deleteFile(partUri)
+        return { completed: true }
+      }
+
+      const partInfo = await getFileInfo(partUri)
+      if (partInfo && Number(partInfo.length) === Number(state.offset)) {
+        offset = state.offset
+        chapterLength = state.chapterLength
+        canFallback = false
+      } else {
+        // 状态和临时文件不一致时重下当前章，避免把未知内容续到正式文件。
+        await deleteFile(partUri)
+        await clearV3DownloadState(bookId)
+        state = null
+      }
+    } else if (state) {
+      // 已完成章节遗留的状态不影响水位，直接清理；当前章会从头校验下载。
+      await clearV3DownloadState(bookId)
+      state = null
+    }
+
+    if (offset === 0) {
+      // 新章或状态修复后从空临时文件开始，防止旧尾部字节残留。
+      await deleteFile(partUri)
+    }
+
+    while (true) {
+      if (!isTaskCurrent(task)) return { cancelled: true }
+
+      let response = null
+      try {
+        response = await fetchNovel('/api/v3/novel/chunk', {
+          query: {
+            id: bookId,
+            index,
+            offset,
+            length: V3_CHUNK_BYTES,
+          },
+          responseType: 'arraybuffer',
+          retries: 1,
+        })
+      } catch (error) {
+        // 旧手机端没有 V3 路由时只会在第一段返回 404，此时不留下任何临时数据，
+        // 可以安全地继续走旧手表同样使用的 V1 路径。
+        if (canFallback && offset === 0 && error && error.status === 404) {
+          return { unsupported: true }
+        }
+        throw error
+      }
+
+      const protocol = getResponseHeader(response.headers, 'X-VBook-Protocol')
+      const responseOffset = Number(
+        getResponseHeader(response.headers, 'X-VBook-Chunk-Offset')
+      )
+      const responseLength = Number(
+        getResponseHeader(response.headers, 'X-VBook-Chapter-Length')
+      )
+      const declaredChunkLength = Number(
+        getResponseHeader(response.headers, 'X-VBook-Chunk-Length')
+      )
+      const bytes = toUint8Array(response.data)
+
+      if (
+        String(protocol) !== '3' ||
+        !isFinite(responseOffset) ||
+        Math.floor(responseOffset) !== responseOffset ||
+        !isFinite(responseLength) ||
+        Math.floor(responseLength) !== responseLength ||
+        !isFinite(declaredChunkLength) ||
+        Math.floor(declaredChunkLength) !== declaredChunkLength ||
+        responseLength <= 0 ||
+        declaredChunkLength <= 0 ||
+        !bytes
+      ) {
+        if (canFallback && offset === 0) return { unsupported: true }
+        throw new Error('手机端返回的传输数据无效')
+      }
+      if (
+        responseOffset !== offset ||
+        bytes.length !== declaredChunkLength ||
+        bytes.length > V3_CHUNK_BYTES ||
+        offset + bytes.length > responseLength
+      ) {
+        throw new Error('手机端返回的传输数据不完整')
+      }
+      if (chapterLength > 0 && chapterLength !== responseLength) {
+        throw new Error('章节内容已变化，请重新下载')
+      }
+      chapterLength = responseLength
+
+      if (!isTaskCurrent(task)) return { cancelled: true }
+      if (!(await writeArrayBuffer(partUri, bytes, offset))) {
+        throw new Error('章节写入失败，请检查手表存储空间')
+      }
+
+      const nextOffset = offset + bytes.length
+      if (!(await setV3DownloadState(bookId, index, nextOffset, chapterLength))) {
+        throw new Error('下载进度保存失败，请检查手表存储空间')
+      }
+      offset = nextOffset
+      canFallback = false
+      task.progress =
+        totalCount > 0
+          ? Math.round(((index + offset / chapterLength) / totalCount) * 10000) /
+            100
+          : 0
+
+      if (offset < chapterLength) {
+        // 小段连续写入时也主动归还 JS 执行片段，避免挤占界面和系统任务。
+        await new Promise((resolve) => setTimeout(resolve, 12))
+        continue
+      }
+
+      if (!(await commitV3Chapter(dirPath, index, chapterLength, bookId))) {
+        throw new Error('章节保存失败，请检查手表存储空间')
+      }
+      return { completed: true }
+    }
   }
 
   // ====== 主下载流程 ======
@@ -706,12 +973,72 @@
 
     console.log(`[App] Resume from chapter ${startIndex}/${count}`)
 
-    // 3. 顺序下载：每批 2 章，失败就地重试；重试用尽则停止（不跳过，保证 [0,doneCount) 连续）
+    // 3. 新手表优先走 V3 小段确认传输；旧手机端没有 V3 时才回退 V1 批量接口。
+    // 两条路径都只会在完整章节落盘后推进水位，保证 [0, doneCount) 连续。
     task.phase = 'download'
     const MAX_RETRY = 3
+    let useLegacyBatch = false
     let i = startIndex
     while (i < count) {
       if (task.status !== 'running') break
+
+      if (!useLegacyBatch) {
+        let v3Completed = false
+        for (let retry = 0; retry <= MAX_RETRY; retry++) {
+          if (!isTaskCurrent(task)) return
+          try {
+            const result = await downloadV3Chapter(
+              bookId,
+              dirPath,
+              i,
+              count,
+              task
+            )
+            if (result.cancelled || !isTaskCurrent(task)) return
+            if (result.unsupported) {
+              useLegacyBatch = true
+              break
+            }
+            if (result.completed) {
+              v3Completed = true
+              break
+            }
+          } catch (error) {
+            console.log(`[App] V3 chapter ${i} failed: ${error}`)
+          }
+          if (retry < MAX_RETRY) {
+            await new Promise((resolve) => setTimeout(resolve, 500 * (retry + 1)))
+          }
+        }
+
+        if (v3Completed) {
+          const nextIndex = i + 1
+          const watermarkSaved = await setDoneCount(bookId, nextIndex)
+          if (!watermarkSaved) {
+            task.status = 'error'
+            task.errorMessage = '下载进度保存失败，请稍后继续'
+            setScreenOn(false)
+            prompt.showToast({ message: task.errorMessage })
+            return
+          }
+          i = nextIndex
+          task.progress = Math.round((i / count) * 10000) / 100
+          await new Promise((resolve) => setTimeout(resolve, 24))
+          continue
+        }
+
+        if (!useLegacyBatch) {
+          if (!isTaskCurrent(task)) {
+            setScreenOn(false)
+            return
+          }
+          task.status = 'error'
+          task.errorMessage = 'OrbitV 传输中断，请保持手机端运行后继续'
+          setScreenOn(false)
+          prompt.showToast({ message: `传输中断，已保存到第 ${i} 章` })
+          return
+        }
+      }
 
       const batchEnd = Math.min(i + BATCH_SIZE - 1, count - 1)
       const indices = []
@@ -832,6 +1159,7 @@
   async function removeBookData(bookId, metaUri) {
     cancelTaskById(bookId)
     await clearDoneCount(bookId)
+    await clearV3DownloadState(bookId)
     await removeRootBookCaches(bookId)
     await deleteFile(metaUri || `internal://files/book_${bookId}.json`)
     await deleteDir(`internal://files/book_data_${bookId}`)
@@ -839,6 +1167,7 @@
     await new Promise((r) => setTimeout(r, 120))
     await deleteDir(`internal://files/book_data_${bookId}`)
     await clearDoneCount(bookId)
+    await clearV3DownloadState(bookId)
     await removeRootBookCaches(bookId)
     return true
   }
