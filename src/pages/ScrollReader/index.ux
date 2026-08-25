@@ -3,10 +3,6 @@
     onlongpress="handleLongPress"
     style="background-color: {{readerStyle.bgColor}}; width: 100%; height: 100%;">
     <div class="reader-shell" style="background-color: {{readerStyle.bgColor}}">
-      <div if="{{!isLoading}}" class="hud-top">
-        <text style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
-      </div>
-
       <div if="{{isLoading}}" class="reader-loading">
         <vw-loading></vw-loading>
         <text style="color: {{readerStyle.dimColor}}">加载中...</text>
@@ -28,6 +24,7 @@
         @touchstart="handleContinuousTouchStart"
         @touchend="handleContinuousTouchEnd"
         @touchcancel="handleContinuousTouchEnd"
+        @click="showReaderHud"
         style="background-color: {{readerStyle.bgColor}}">
         <div class="page-body">
           <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
@@ -74,6 +71,7 @@
         @touchstart="handleContinuousTouchStart"
         @touchend="handleContinuousTouchEnd"
         @touchcancel="handleContinuousTouchEnd"
+        @click="showReaderHud"
         style="background-color: {{readerStyle.bgColor}}">
         <div class="page-body">
           <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
@@ -117,6 +115,7 @@
         onchange="handlePageSwipeChange"
         @rotation="handlePageSwipeCrown"
         onlongpress="handleLongPress"
+        @click="showReaderHud"
         style="background-color: {{readerStyle.bgColor}}">
         <div class="swipe-pane reader-pane" style="background-color: {{readerStyle.bgColor}}">
           <scroll
@@ -135,6 +134,7 @@
             @touchmove="handleTouchMove"
             @touchend="handleTouchEnd"
             @touchcancel="handleTouchCancel"
+            @click="showReaderHud"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body">
               <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
@@ -163,6 +163,7 @@
             @touchmove="handleTouchMove"
             @touchend="handleTouchEnd"
             @touchcancel="handleTouchCancel"
+            @click="showReaderHud"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body">
               <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
@@ -186,7 +187,10 @@
         </div>
       </swiper>
 
-      <div if="{{!isLoading}}" class="hud-bottom" @click="openCatalog">
+      <div if="{{!isLoading && readerHudVisible}}" class="hud-top">
+        <text style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
+      </div>
+      <div if="{{!isLoading && readerHudVisible}}" class="hud-bottom" @click="openCatalog">
         <text style="color: {{readerStyle.dimColor}}">
           {{ getReaderProgressText() }}
         </text>
@@ -197,6 +201,7 @@
       <div class="tip-panel" @click="stopEvent">
         <text class="tip-title">阅读提示</text>
         <text class="tip-line">中间上下滚动正文</text>
+        <text class="tip-line">轻点屏幕显示进度和目录</text>
         <text if="{{pageMode}}" class="tip-line">轻点左右边缘翻页</text>
         <text if="{{!pageMode}}" class="tip-line">章节末尾可继续下一章</text>
         <text class="tip-line">长按屏幕打开目录</text>
@@ -279,6 +284,7 @@
   const CONTINUOUS_SEGMENT_BACKTRACK_BYTES = 512
   const AUTO_TICK_MS = 80
   const PAGE_TURN_COOLDOWN_MS = 300
+  const READER_HUD_HIDE_MS = 3000
   function normalizeNumber(value, fallback) {
     const n = Number(value)
     return isFinite(n) ? n : fallback
@@ -515,6 +521,7 @@
       readerBodyVisible: true,
       activeScrollSlot: 0,
       pageTurning: false,
+      readerHudVisible: false,
       showReadTip: false,
       tipCountdown: 5,
       catalogOpen: false,
@@ -657,6 +664,7 @@
       this.stopClock()
       this.releaseKeepScreenOn()
       this.clearTipTimer()
+      this.clearReaderHudTimer()
     },
     onDestroy() {
       this.flushProgress()
@@ -669,6 +677,7 @@
       this.stopClock()
       this.releaseKeepScreenOn()
       this.clearTipTimer()
+      this.clearReaderHudTimer()
     },
     onBackPress() {
       // 目录抽屉打开时，返回键先收起抽屉，不退出阅读
@@ -688,6 +697,7 @@
       if (this._deferPrefetchTimer) clearTimeout(this._deferPrefetchTimer)
       if (this._turnSpinnerHideTimer) clearTimeout(this._turnSpinnerHideTimer)
       this.clearForceScrollTimer()
+      this.clearReaderHudTimer()
       if (this._saveTimer) clearTimeout(this._saveTimer)
       this._readerActive = true
       this._pageCache = {}
@@ -741,6 +751,7 @@
       this._pageSlices = []
       this._pendingPageModeSliceIndex = 0
       this._pendingScrollTop = 0
+      this.readerHudVisible = false
     },
     lockGestureQuit() {
       try {
@@ -1736,8 +1747,10 @@
       this.saveProgressThrottled()
       this.resumeAutoMode(600)
     },
-    goNextContinuousChapter() {
+    goNextContinuousChapter(e) {
+      if (e && e.stopPropagation) e.stopPropagation()
       if (this.pageMode || this.currentChapter >= this.totalChapters - 1) return
+      this.hideReaderHud()
       this._continuousResumeStart = 0
       this._continuousResumeScrollTop = 0
       this.loadContinuousChapter(this.currentChapter + 1, 0, 0)
@@ -2735,6 +2748,27 @@
         this._tipWaitTimer = null
       }
     },
+    clearReaderHudTimer() {
+      if (this._readerHudTimer) {
+        clearTimeout(this._readerHudTimer)
+        this._readerHudTimer = null
+      }
+    },
+    hideReaderHud() {
+      this.clearReaderHudTimer()
+      this.readerHudVisible = false
+    },
+    showReaderHud() {
+      if (this.isLoading || this.showReadTip || this.catalogOpen) return
+      this.readerHudVisible = true
+      this.clearReaderHudTimer()
+      this._readerHudTimer = setTimeout(() => {
+        this._readerHudTimer = null
+        if (!this.catalogOpen && !this.showReadTip) {
+          this.readerHudVisible = false
+        }
+      }, READER_HUD_HIDE_MS)
+    },
     closeReadTip() {
       // 倒计时未结束前不允许关闭，强制看完引导
       if (this.tipCountdown > 0) return
@@ -2751,11 +2785,13 @@
       if (this._lastLongPressAt && now - this._lastLongPressAt < 800) return
       this._lastLongPressAt = now
       if (!this.isLoading && !this.showReadTip) {
+        this.hideReaderHud()
         this.pauseAutoMode()
         this.openCatalog()
       }
     },
     openCatalog() {
+      this.hideReaderHud()
       this._readerTouching = false
       this._catalogBackAt = 0
       this.pauseAutoMode()
@@ -2974,6 +3010,7 @@
   .reader-shell {
     width: 100%;
     height: 100%;
+    position: relative;
     flex-direction: column;
     align-items: center;
   }
@@ -2989,6 +3026,9 @@
     }
   }
   .hud-top {
+    position: absolute;
+    top: 0;
+    left: 0;
     width: 100%;
     height: 52px;
     justify-content: center;
@@ -3007,6 +3047,9 @@
     }
   }
   .hud-bottom {
+    position: absolute;
+    bottom: 0;
+    left: 0;
     width: 100%;
     height: 56px;
     justify-content: center;
