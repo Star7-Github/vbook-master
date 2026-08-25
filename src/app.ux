@@ -12,7 +12,8 @@
 
   const downloadTasks = {}
   const BATCH_SIZE = 2
-  const V3_CHUNK_BYTES = 8 * 1024
+  // eRPC 每段都会额外探测一次，16KB 可减少一半往返，同时保持小段落盘。
+  const V3_CHUNK_BYTES = 16 * 1024
   const DOWNLOAD_TIMEOUT_MS = 60000
   let taskSequence = 0
 
