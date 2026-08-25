@@ -287,7 +287,10 @@
             </div>
           </div>
         </div>
-        <list class="cat-list" scrollbar="true" if="{{catalogShowRanges}}">
+        <list
+          class="cat-list"
+          scrollbar="{{!isRoundScreen}}"
+          if="{{catalogShowRanges}}">
           <list-item
             type="crange"
             class="cat-row"
@@ -296,7 +299,10 @@
             <text class="cat-range">{{ $item.label }}</text>
           </list-item>
         </list>
-        <list class="cat-list" scrollbar="true" if="{{!catalogShowRanges}}">
+        <list
+          class="cat-list"
+          scrollbar="{{!isRoundScreen}}"
+          if="{{!catalogShowRanges}}">
           <list-item
             type="cchap"
             class="cat-row"
@@ -328,7 +334,8 @@
   const CONTINUOUS_SEGMENT_BYTES = 1536
   const CONTINUOUS_SEGMENT_TRAILING_BYTES = 768
   const CONTINUOUS_SEGMENT_BACKTRACK_BYTES = 512
-  const AUTO_TICK_MS = 80
+  // scroll-top 没有原生平滑过渡，使用约 30fps 的小数步进模拟连续滚动。
+  const AUTO_TICK_MS = 32
   const PAGE_TURN_COOLDOWN_MS = 300
   // 先让同一页的 Loading 完成首帧绘制，再开始文件与设置读取。
   const READER_BOOT_DELAY = 22
@@ -769,6 +776,7 @@
       this._clockTimer = this._clockTimer || null
       this._autoTimer = null
       this._autoResumeTimer = null
+      this._autoResumeReleaseTouch = false
       this._saveTimer = null
       this._lastScrollY = 0
       this._autoScrollTop = 0
@@ -1991,9 +1999,10 @@
       this._lastScrollY = y
       if (y > 4) this._continuousHasUserScrolled = true
       if (!this._autoTimer) this._autoScrollTop = y
-      // 手动惯性完全结束后，才重新接管自动滚动；位置始终取原生回调值。
-      if (this.autoMode && !this._autoTimer && !this._readerTouching) {
-        this.resumeAutoMode(700)
+      // 部分手表在 scroll 手势中会漏掉 touchend。滚动静止后，仍以最后
+      // 一次滚动为准恢复自动模式，避免残留的触摸标记永久阻塞阅读。
+      if (this.autoMode && !this._autoTimer) {
+        this.resumeAutoMode(700, true)
       }
       if (this._continuousTransitioning) return
       if (Date.now() < (this._continuousEdgeIgnoreUntil || 0)) return
@@ -2052,7 +2061,7 @@
     handleContinuousTouchEnd() {
       this._readerTouching = false
       this.saveProgressThrottled()
-      this.resumeAutoMode(600)
+      this.resumeAutoMode(600, true)
     },
     goNextContinuousChapter(e) {
       if (e && e.stopPropagation) e.stopPropagation()
@@ -2793,6 +2802,7 @@
     },
     stopAutoMode() {
       this.clearAutoTimer()
+      this._autoResumeReleaseTouch = false
       if (this._autoResumeTimer) {
         clearTimeout(this._autoResumeTimer)
         this._autoResumeTimer = null
@@ -2804,16 +2814,21 @@
     },
     pauseAutoMode() {
       this.clearAutoTimer()
+      this._autoResumeReleaseTouch = false
       if (this._autoResumeTimer) {
         clearTimeout(this._autoResumeTimer)
         this._autoResumeTimer = null
       }
     },
-    resumeAutoMode(delay) {
+    resumeAutoMode(delay, releaseTouchOnIdle) {
       if (!this.autoMode) return
       if (this._autoResumeTimer) clearTimeout(this._autoResumeTimer)
+      if (releaseTouchOnIdle) this._autoResumeReleaseTouch = true
       this._autoResumeTimer = setTimeout(() => {
         this._autoResumeTimer = null
+        const releaseTouch = this._autoResumeReleaseTouch
+        this._autoResumeReleaseTouch = false
+        if (releaseTouch) this._readerTouching = false
         this.startAutoScroll()
       }, delay || 300)
     },
@@ -2824,8 +2839,9 @@
       const current = Math.max(0, normalizeNumber(this._lastScrollY, 0))
       this._pageAtBottom = this._maxScrollTop > 1 && current >= this._maxScrollTop - 2
       if (this._pageAtBottom || this._maxScrollTop <= 1) return
-      // 自动接管前同步当前位置，避免保留上一次程序定位的旧绑定值。
-      this.setScrollTopFromReaderPx(current)
+      // 自动接管只更新内部基准；不能把滚动组件定位回稍早采样的位置，
+      // 否则在窗口接续完成后会把已显示的新内容拉回去。
+      this._requestedScrollTop = current
       this._autoScrollTop = current
       this._lastAutoTickAt = Date.now()
       this._autoTimer = setInterval(() => {
@@ -2855,10 +2871,26 @@
         this._pageAtBottom = true
       }
       this._autoScrollTop = next
-      const rounded = Math.round(next)
-      if (rounded !== Math.round(normalizeNumber(this._requestedScrollTop, 0))) {
-        this.setScrollTopFromReaderPx(rounded)
-        this._lastScrollY = rounded
+      // 自动设置 scroll-top 在部分手表上不会及时派发 scroll 回调，
+      // 预取与窗口接续不能只依赖回调；直接按自动滚动的当前位置提前执行。
+      const remaining = Math.max(0, this._maxScrollTop - next)
+      const viewport = this.estimateViewportHeight()
+      if (!this.continuousChapterEnded && remaining <= viewport * 2) {
+        this.prepareContinuousNext()
+      }
+      if (
+        !this.continuousChapterEnded &&
+        !this._continuousTransitioning &&
+        remaining <= viewport
+      ) {
+        this.advanceContinuousWindow()
+      }
+      const target = Math.round(next * 100) / 100
+      if (
+        Math.abs(target - normalizeNumber(this._requestedScrollTop, 0)) >= 0.01
+      ) {
+        this.setScrollTopFromReaderPx(target)
+        this._lastScrollY = target
       }
       if (this._pageAtBottom) {
         this.clearAutoTimer()
@@ -3657,7 +3689,7 @@
     animation-duration: 180ms;
     animation-timing-function: ease-out;
     @media screen and (device: watch-round) {
-      padding-top: 46px;
+      padding-top: 34px;
     }
   }
   .cat-handle {
@@ -3674,6 +3706,9 @@
     flex-direction: row;
     align-items: center;
     justify-content: center;
+    @media screen and (device: watch-round) {
+      height: 90px;
+    }
   }
   .cat-head-action {
     width: 112px;
@@ -3709,6 +3744,9 @@
     font-size: 40px;
     font-weight: bold;
     text-align: center;
+    @media screen and (device: watch-round) {
+      font-size: 36px;
+    }
   }
   .cat-jump-button {
     width: 76px;
@@ -3754,6 +3792,7 @@
     font-size: 26px;
     line-height: 82px;
     height: 82px;
+    text-align: center;
   }
   .cat-chap-active {
     color: #3399ff;
