@@ -648,6 +648,8 @@
       this._continuousBusyType = ''
       this._continuousNextWaiters = []
       this._continuousPrevWaiters = []
+      this._continuousTraceUntil = 0
+      this._continuousLastTraceY = -1
       this._continuousTransitioning = false
       this._continuousHasUserScrolled = false
       this._continuousEdgeIgnoreUntil = 0
@@ -1267,17 +1269,31 @@
       if (this._continuousBusy) {
         if (this._continuousBusyType === 'next' && callback) {
           this._continuousNextWaiters.push(callback)
+          this.traceContinuous('next-wait', {
+            waiters: this._continuousNextWaiters.length,
+          })
         }
         return
       }
       this._continuousBusy = true
       this._continuousBusyType = 'next'
       const loadId = this._chapterLoadId
+      this.traceContinuous('next-read', {
+        from: second.end,
+        fileSize: this._continuousFileSize,
+        scrollY: this._lastScrollY,
+        maxScrollY: this._maxScrollTop,
+      })
       const finish = (segment) => {
         if (this._chapterLoadId !== loadId) return
         this._continuousBusy = false
         this._continuousBusyType = ''
         if (segment) this._continuousPreparedNext = segment
+        this.traceContinuous('next-ready', {
+          start: segment && segment.start,
+          end: segment && segment.end,
+          textLength: segment && segment.text ? segment.text.length : 0,
+        })
         const callbacks = this._continuousNextWaiters || []
         this._continuousNextWaiters = []
         if (callback) callbacks.unshift(callback)
@@ -1373,13 +1389,21 @@
       const fallback = this.estimateTextHeight(fallbackText || '')
       const el = this.$element && this.$element(id)
       if (!el || !el.getBoundingClientRect) {
-        callback(fallback)
+        callback(fallback, false)
         return
       }
       el.getBoundingClientRect({
-        success: (rect) => callback(Math.max(0, Number(rect && rect.height) || fallback)),
-        fail: () => callback(fallback),
+        success: (rect) =>
+          callback(Math.max(0, Number(rect && rect.height) || fallback), true),
+        fail: () => callback(fallback, false),
       })
+    },
+    traceContinuous(event, detail) {
+      try {
+        console.log(
+          `[ReaderContinuous] ${event} ${JSON.stringify(detail || {})}`
+        )
+      } catch (e) {}
     },
     applyContinuousNext(segment) {
       const first = this._continuousFirst
@@ -1393,7 +1417,7 @@
         normalizeNumber(this._lastScrollY, this.scrollTop)
       )
       const loadId = this._chapterLoadId
-      this.getContinuousSegmentHeight('continuousFirst', first.text, (height) => {
+      this.getContinuousSegmentHeight('continuousFirst', first.text, (height, measured) => {
         if (this._chapterLoadId !== loadId || this.pageMode) return
         this._continuousPreparedPrev = null
         this._continuousFirst = second
@@ -1410,11 +1434,34 @@
         this._autoScrollTop = target
         this._pageAtBottom = false
         this._continuousEdgeIgnoreUntil = Date.now() + 280
+        this._continuousTraceUntil = Date.now() + 800
+        this._continuousLastTraceY = -1
+        this.traceContinuous('shift-forward', {
+          beforeScrollY: oldScrollTop,
+          removedHeight: height,
+          measured: measured,
+          targetScrollY: target,
+          first: `${first.start}-${first.end}`,
+          second: `${second.start}-${second.end}`,
+          next: `${segment.start}-${segment.end}`,
+        })
         this._continuousTransitioning = false
         setTimeout(() => {
           if (this._chapterLoadId === loadId && !this.pageMode) {
             this.refreshScrollMetricsSoon()
             this.resumeAutoMode(320)
+            const el = this.$element && this.$element('continuousScroll')
+            if (el && el.getScrollRect) {
+              el.getScrollRect({
+                success: (rect) => {
+                  this.traceContinuous('shift-layout', {
+                    scrollTop: this.scrollTop,
+                    lastScrollY: this._lastScrollY,
+                    contentHeight: rect && rect.height,
+                  })
+                },
+              })
+            }
           }
         }, 20)
         this.saveProgressThrottled()
@@ -1462,6 +1509,15 @@
         this._pageAtBottom = true
         return
       }
+      this.traceContinuous('advance', {
+        scrollY: this._lastScrollY,
+        maxScrollY: this._maxScrollTop,
+        first: this._continuousFirst
+          ? `${this._continuousFirst.start}-${this._continuousFirst.end}`
+          : '',
+        second: `${second.start}-${second.end}`,
+        ready: !!this._continuousPreparedNext,
+      })
       this._continuousTransitioning = true
       this.prepareContinuousNext((segment) => {
         if (!segment) {
@@ -1487,6 +1543,17 @@
     handleContinuousScroll(evt) {
       const y = Math.max(0, normalizeNumber(evt && evt.scrollY, 0))
       this._lastScrollY = y
+      if (
+        Date.now() < (this._continuousTraceUntil || 0) &&
+        (this._continuousLastTraceY < 0 ||
+          Math.abs(y - this._continuousLastTraceY) >= 24)
+      ) {
+        this._continuousLastTraceY = y
+        this.traceContinuous('post-scroll', {
+          scrollY: y,
+          maxScrollY: this._maxScrollTop,
+        })
+      }
       if (y > 4) this._continuousHasUserScrolled = true
       if (!this._autoTimer) this._autoScrollTop = y
       if (this._continuousTransitioning) return
@@ -1514,6 +1581,11 @@
       if (this.pageMode) return
       if (Date.now() < (this._continuousEdgeIgnoreUntil || 0)) return
       if (!this._continuousHasUserScrolled && !this.autoMode) return
+      this.traceContinuous('bottom', {
+        scrollY: this._lastScrollY,
+        maxScrollY: this._maxScrollTop,
+        ready: !!this._continuousPreparedNext,
+      })
       this._pageAtBottom = true
       this.advanceContinuousWindow()
     },
