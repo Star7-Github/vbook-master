@@ -1216,13 +1216,21 @@
           if (startsInsideParagraph) {
             text = text.replace(/^\u3000\u3000/, '')
           }
+          const end = Math.min(fileSize, start + used)
+          const endsWithLineBreak = bytes[used - 1] === 10
+          // 章节末尾偶尔只有空行或被过滤的来源文字。中间空段直接越过，
+          // 不能把它渲染成一次“加载了但没有内容”的阅读窗口。
+          if (!text && end < fileSize) {
+            this.readContinuousSegment(end, !endsWithLineBreak, callback)
+            return
+          }
           if (callback) {
             callback({
               start: start,
-              end: Math.min(fileSize, start + used),
+              end: end,
               text: text,
               startsInsideParagraph: !!startsInsideParagraph,
-              endsWithLineBreak: bytes[used - 1] === 10,
+              endsWithLineBreak: endsWithLineBreak,
             })
           }
         },
@@ -1614,6 +1622,10 @@
       if (y > 4) this._continuousHasUserScrolled = true
       if (!this._autoTimer) this._autoScrollTop = y
       if (this._continuousTransitioning) return
+      if (this.continuousChapterEnded) {
+        this.saveProgressThrottled()
+        return
+      }
       if (Date.now() < (this._continuousEdgeIgnoreUntil || 0)) return
       const remaining = Math.max(0, (this._maxScrollTop || 0) - y)
       const viewport = this.estimateViewportHeight()
@@ -1649,6 +1661,7 @@
     },
     handleContinuousBottom() {
       if (this.pageMode) return
+      if (this.continuousChapterEnded) return
       if (Date.now() < (this._continuousEdgeIgnoreUntil || 0)) return
       if (!this._continuousHasUserScrolled && !this.autoMode) return
       this._pageAtBottom = true
