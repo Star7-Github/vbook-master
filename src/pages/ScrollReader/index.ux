@@ -13,8 +13,54 @@
       </div>
 
       <scroll
-        if="{{!isLoading && !pageMode}}"
-        id="continuousScroll"
+        if="{{!isLoading && !pageMode && continuousScrollSlot === 0}}"
+        id="continuousScrollA"
+        class="page-scroll"
+        scroll-y="true"
+        bounces="false"
+        touch-focusable="true"
+        rotation-sensitivity="2"
+        scroll-top="{{ scrollTop }}"
+        @scroll="handleContinuousScroll"
+        @scrolltop="handleContinuousTop"
+        @scrollbottom="handleContinuousBottom"
+        onlongpress="handleLongPress"
+        @touchstart="handleContinuousTouchStart"
+        @touchend="handleContinuousTouchEnd"
+        @touchcancel="handleContinuousTouchEnd"
+        style="background-color: {{readerStyle.bgColor}}">
+        <div class="page-body">
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
+          <div
+            if="{{continuousSpacerHeight > 0}}"
+            class="continuous-spacer"
+            style="height: {{continuousSpacerHeight}}px"></div>
+          <div id="continuousFirst" class="continuous-segment">
+            <text
+              class="page-text"
+              style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+              {{ continuousFirstText }}
+            </text>
+          </div>
+          <div if="{{continuousSecondText}}" id="continuousSecond" class="continuous-segment">
+            <text
+              class="page-text"
+              style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+              {{ continuousSecondText }}
+            </text>
+          </div>
+          <text
+            if="{{continuousChapterEnded && currentChapter < totalChapters - 1}}"
+            class="continuous-next-chapter"
+            style="color: {{readerStyle.dimColor}}"
+            @click="goNextContinuousChapter">下一章</text>
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 100 : 30}}px"></div>
+        </div>
+      </scroll>
+
+      <scroll
+        if="{{!isLoading && !pageMode && continuousScrollSlot === 1}}"
+        id="continuousScrollB"
         class="page-scroll"
         scroll-y="true"
         bounces="false"
@@ -460,6 +506,7 @@
       continuousSecondText: '',
       continuousSpacerHeight: 0,
       continuousChapterEnded: false,
+      continuousScrollSlot: 0,
       currentTime: '00:00',
       scrollTop: 0,
       swipeIndex: 0,
@@ -710,7 +757,11 @@
       } catch (e) {}
     },
     getCurrentScrollId() {
-      if (!this.pageMode) return 'continuousScroll'
+      if (!this.pageMode) {
+        return this.continuousScrollSlot === 1
+          ? 'continuousScrollB'
+          : 'continuousScrollA'
+      }
       return this.activeScrollSlot === 1 ? 'pageScrollB' : 'pageScrollA'
     },
     focusCurrentScroll(delay) {
@@ -1102,6 +1153,7 @@
     loadContinuousChapter(index, startByte, resumeScrollTop) {
       this._chapterLoadId = (this._chapterLoadId || 0) + 1
       const loadId = this._chapterLoadId
+      this.continuousScrollSlot = this.continuousScrollSlot === 1 ? 0 : 1
       this.currentChapter = Math.max(0, Number(index) || 0)
       this.currentPageIndex = 0
       this.isLoading = true
