@@ -186,10 +186,18 @@
         </div>
       </swiper>
 
-      <div if="{{!isLoading && readerHudVisible}}" class="hud-top" @click="toggleReaderHud">
+      <div
+        if="{{!isLoading && readerHudVisible}}"
+        class="hud-top"
+        style="background-color: {{readerStyle.cardBgColor}}"
+        @click="toggleReaderHud">
         <text style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
       </div>
-      <div if="{{!isLoading && readerHudVisible}}" class="hud-bottom" @click="openCatalog">
+      <div
+        if="{{!isLoading && readerHudVisible}}"
+        class="hud-bottom"
+        style="background-color: {{readerStyle.cardBgColor}}"
+        @click="openCatalog">
         <text style="color: {{readerStyle.dimColor}}">
           {{ getReaderProgressText() }}
         </text>
@@ -3011,7 +3019,6 @@
     top: 0;
     left: 0;
     width: 100%;
-    background-color: transparent;
     height: 52px;
     justify-content: center;
     align-items: center;
@@ -3033,7 +3040,6 @@
     bottom: 0;
     left: 0;
     width: 100%;
-    background-color: transparent;
     height: 56px;
     justify-content: center;
     align-items: center;
