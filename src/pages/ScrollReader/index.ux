@@ -31,6 +31,10 @@
         style="background-color: {{readerStyle.bgColor}}">
         <div class="page-body">
           <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
+          <div
+            if="{{continuousSpacerHeight > 0}}"
+            class="continuous-spacer"
+            style="height: {{continuousSpacerHeight}}px"></div>
           <div id="continuousFirst" class="continuous-segment">
             <text
               class="page-text"
@@ -454,6 +458,7 @@
       nextPageText: '',
       continuousFirstText: '',
       continuousSecondText: '',
+      continuousSpacerHeight: 0,
       continuousChapterEnded: false,
       currentTime: '00:00',
       scrollTop: 0,
@@ -644,6 +649,8 @@
       this._continuousSecond = null
       this._continuousPreparedNext = null
       this._continuousPreparedPrev = null
+      this._continuousRemovedSegments = []
+      this._continuousSpacerScrollHeight = 0
       this._continuousBusy = false
       this._continuousBusyType = ''
       this._continuousNextWaiters = []
@@ -652,6 +659,7 @@
       this._continuousTransitioning = false
       this._continuousHasUserScrolled = false
       this._continuousEdgeIgnoreUntil = 0
+      this._continuousLastScrollDirection = 0
       this._continuousResumeStart = null
       this._continuousResumeScrollTop = 0
       this._chapterLoadId = (this._chapterLoadId || 0) + 1
@@ -1019,11 +1027,14 @@
     resetContinuousWindow() {
       this.continuousFirstText = ''
       this.continuousSecondText = ''
+      this.continuousSpacerHeight = 0
       this.continuousChapterEnded = false
       this._continuousFirst = null
       this._continuousSecond = null
       this._continuousPreparedNext = null
       this._continuousPreparedPrev = null
+      this._continuousRemovedSegments = []
+      this._continuousSpacerScrollHeight = 0
       this._continuousBusy = false
       this._continuousBusyType = ''
       this._continuousNextWaiters = []
@@ -1031,6 +1042,7 @@
       this._continuousTransitioning = false
       this._continuousHasUserScrolled = false
       this._continuousEdgeIgnoreUntil = 0
+      this._continuousLastScrollDirection = 0
     },
     loadChapter(index, pageIndex, sliceIndex, rebuildScrollBody) {
       if (!this.pageMode) {
@@ -1209,6 +1221,7 @@
               start: start,
               end: Math.min(fileSize, start + used),
               text: text,
+              startsInsideParagraph: !!startsInsideParagraph,
               endsWithLineBreak: bytes[used - 1] === 10,
             })
           }
@@ -1371,7 +1384,9 @@
       })
     },
     getContinuousSegmentHeight(id, fallbackText, callback) {
-      const fallback = this.estimateTextHeight(fallbackText || '')
+      const fallback =
+        this.estimateTextHeight(fallbackText || '') *
+        this.getContinuousLayoutScale()
       const el = this.$element && this.$element(id)
       if (!el || !el.getBoundingClientRect) {
         callback(fallback)
@@ -1382,6 +1397,17 @@
         fail: () => callback(fallback),
       })
     },
+    getContinuousLayoutScale() {
+      const width = Math.max(1, normalizeNumber(this.devWindowWidth, 466))
+      return Math.max(0.5, Math.min(1.5, width / 466))
+    },
+    setContinuousSpacerScrollHeight(height) {
+      const actualHeight = Math.max(0, normalizeNumber(height, 0))
+      this._continuousSpacerScrollHeight = actualHeight
+      this.continuousSpacerHeight = Math.round(
+        (actualHeight / this.getContinuousLayoutScale()) * 100
+      ) / 100
+    },
     applyContinuousNext(segment) {
       const first = this._continuousFirst
       const second = this._continuousSecond
@@ -1389,13 +1415,22 @@
         this._continuousTransitioning = false
         return
       }
-      const oldScrollTop = Math.max(
-        0,
-        normalizeNumber(this._lastScrollY, this.scrollTop)
-      )
       const loadId = this._chapterLoadId
       this.getContinuousSegmentHeight('continuousFirst', first.text, (height) => {
         if (this._chapterLoadId !== loadId || this.pageMode) return
+        const removedHeight = Math.max(0, normalizeNumber(height, 0))
+        const removedSegments = this._continuousRemovedSegments || []
+        removedSegments.push({
+          start: first.start,
+          end: first.end,
+          startsInsideParagraph: !!first.startsInsideParagraph,
+          endsWithLineBreak: !!first.endsWithLineBreak,
+          height: removedHeight,
+        })
+        this._continuousRemovedSegments = removedSegments
+        this.setContinuousSpacerScrollHeight(
+          normalizeNumber(this._continuousSpacerScrollHeight, 0) + removedHeight
+        )
         this._continuousPreparedPrev = null
         this._continuousFirst = second
         this._continuousSecond = segment
@@ -1405,10 +1440,6 @@
         this.continuousChapterEnded = segment.end >= this._continuousFileSize
         this.currentPageText = second.text
         this.currentPageIndex = Math.floor(second.start / PAGE_BYTES)
-        const target = Math.max(0, oldScrollTop - Math.max(0, height))
-        this.scrollTop = target
-        this._lastScrollY = target
-        this._autoScrollTop = target
         this._pageAtBottom = false
         this._continuousEdgeIgnoreUntil = Date.now() + 280
         this._continuousTransitioning = false
@@ -1420,6 +1451,84 @@
         }, 20)
         this.saveProgressThrottled()
       })
+    },
+    readContinuousRange(meta, callback) {
+      const start = Math.max(0, Number(meta && meta.start) || 0)
+      const end = Math.max(start, Number(meta && meta.end) || start)
+      const loadId = this._chapterLoadId
+      if (end <= start) {
+        if (callback) callback(null)
+        return
+      }
+      file.readArrayBuffer({
+        uri: this._filePath,
+        position: start,
+        length: end - start,
+        success: (res) => {
+          if (this._chapterLoadId !== loadId) return
+          const raw = res && res.buffer ? res.buffer : new Uint8Array(0)
+          const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+          if (bytes.length === 0) {
+            if (callback) callback(null)
+            return
+          }
+          let text = cleanPageText(
+            decodeByteRange(bytes, 0, bytes.length),
+            Math.floor(start / CONTINUOUS_SEGMENT_BYTES)
+          )
+          if (meta && meta.startsInsideParagraph) {
+            text = text.replace(/^\u3000\u3000/, '')
+          }
+          if (callback) {
+            callback({
+              start: start,
+              end: end,
+              text: text,
+              startsInsideParagraph: !!(meta && meta.startsInsideParagraph),
+              endsWithLineBreak: !!(meta && meta.endsWithLineBreak),
+            })
+          }
+        },
+        fail: () => {
+          if (this._chapterLoadId !== loadId) return
+          if (callback) callback(null)
+        },
+      })
+    },
+    applyContinuousRestoredPrevious(segment, removed) {
+      const first = this._continuousFirst
+      const second = this._continuousSecond
+      if (!first || !segment || !removed) {
+        this._continuousTransitioning = false
+        return
+      }
+      const loadId = this._chapterLoadId
+      this._continuousPreparedNext = second || null
+      this._continuousPreparedPrev = null
+      this._continuousFirst = segment
+      this._continuousSecond = first
+      this.continuousFirstText = segment.text
+      this.continuousSecondText = first.text
+      this.setContinuousSpacerScrollHeight(
+        normalizeNumber(this._continuousSpacerScrollHeight, 0) -
+          normalizeNumber(removed.height, 0)
+      )
+      const removedSegments = this._continuousRemovedSegments || []
+      removedSegments.pop()
+      this._continuousRemovedSegments = removedSegments
+      this.continuousChapterEnded = false
+      this.currentPageText = segment.text
+      this.currentPageIndex = Math.floor(segment.start / PAGE_BYTES)
+      this._pageAtBottom = false
+      this._continuousEdgeIgnoreUntil = Date.now() + 280
+      this._continuousTransitioning = false
+      setTimeout(() => {
+        if (this._chapterLoadId === loadId && !this.pageMode) {
+          this.refreshScrollMetricsSoon()
+          this.resumeAutoMode(320)
+        }
+      }, 20)
+      this.saveProgressThrottled()
     },
     applyContinuousPrevious(segment) {
       const first = this._continuousFirst
@@ -1476,7 +1585,19 @@
       if (this.pageMode || this._continuousTransitioning) return
       const first = this._continuousFirst
       if (!first || first.start <= 0) return
+      const removedSegments = this._continuousRemovedSegments || []
+      const removed = removedSegments[removedSegments.length - 1]
       this._continuousTransitioning = true
+      if (removed && removed.end === first.start) {
+        this.readContinuousRange(removed, (segment) => {
+          if (!segment) {
+            this._continuousTransitioning = false
+            return
+          }
+          this.applyContinuousRestoredPrevious(segment, removed)
+        })
+        return
+      }
       this.prepareContinuousPrevious((segment) => {
         if (!segment) {
           this._continuousTransitioning = false
@@ -1487,6 +1608,8 @@
     },
     handleContinuousScroll(evt) {
       const y = Math.max(0, normalizeNumber(evt && evt.scrollY, 0))
+      const previousY = Math.max(0, normalizeNumber(this._lastScrollY, 0))
+      this._continuousLastScrollDirection = y < previousY - 1 ? -1 : y > previousY + 1 ? 1 : 0
       this._lastScrollY = y
       if (y > 4) this._continuousHasUserScrolled = true
       if (!this._autoTimer) this._autoScrollTop = y
@@ -1504,6 +1627,19 @@
         remaining <= viewport
       ) {
         this.advanceContinuousWindow()
+        return
+      }
+      const spacer = Math.max(
+        0,
+        normalizeNumber(this._continuousSpacerScrollHeight, 0)
+      )
+      if (
+        this._continuousHasUserScrolled &&
+        this._continuousLastScrollDirection < 0 &&
+        spacer > 0 &&
+        y <= spacer + viewport
+      ) {
+        this.retreatContinuousWindow()
         return
       }
       if (this._continuousHasUserScrolled && y <= viewport) {
@@ -2147,11 +2283,20 @@
       if (!this.pageMode) {
         const first = this.continuousFirstText || ''
         const second = this.continuousSecondText || ''
+        const measuredViewport = Math.max(
+          0,
+          normalizeNumber(this._scrollViewportHeight, 0)
+        )
+        const scale = measuredViewport > 0 ? this.getContinuousLayoutScale() : 1
+        const spacer = measuredViewport > 0
+          ? normalizeNumber(this._continuousSpacerScrollHeight, 0)
+          : normalizeNumber(this.continuousSpacerHeight, 0)
         return Math.max(
           0,
-          this.estimateTextHeight(first) +
-            this.estimateTextHeight(second) +
-            80 -
+          spacer +
+            (this.estimateTextHeight(first) +
+              this.estimateTextHeight(second) +
+              80) * scale -
             this.estimateViewportHeight()
         )
       }
@@ -2698,7 +2843,13 @@
         : Math.floor(continuousStart / PAGE_BYTES)
       const scrollTop = this.pageMode
         ? 0
-        : Math.max(0, Math.round(normalizeNumber(this._lastScrollY, 0)))
+        : Math.max(
+            0,
+            Math.round(
+              normalizeNumber(this._lastScrollY, 0) -
+                normalizeNumber(this._continuousSpacerScrollHeight, 0)
+            )
+          )
       return {
         id: this.bookId,
         name: this.bookName,
@@ -2839,6 +2990,10 @@
     width: 100%;
     flex-direction: column;
     align-items: center;
+    flex-shrink: 0;
+  }
+  .continuous-spacer {
+    width: 100%;
     flex-shrink: 0;
   }
   .continuous-next-chapter {
