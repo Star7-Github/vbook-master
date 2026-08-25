@@ -555,7 +555,7 @@
         bgColor: '#000000',
         textColor: '#ffffff',
         dimColor: '#888888',
-        cardBgColor: '#333333',
+        cardBgColor: '#262626',
       },
     },
     onInit() {
@@ -895,7 +895,7 @@
                 this.readerStyle.bgColor = '#000000'
                 this.readerStyle.textColor = '#ffffff'
                 this.readerStyle.dimColor = '#888888'
-                this.readerStyle.cardBgColor = '#333333'
+                this.readerStyle.cardBgColor = '#262626'
               }
             } catch (e) {}
           }
@@ -3054,7 +3054,7 @@
     border-radius: 24px;
     justify-content: center;
     align-items: center;
-    opacity: 0.82;
+    opacity: 1;
     @media screen and (device: watch-round) {
       height: 52px;
       border-radius: 26px;
