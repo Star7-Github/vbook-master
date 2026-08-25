@@ -24,7 +24,7 @@
         @touchstart="handleContinuousTouchStart"
         @touchend="handleContinuousTouchEnd"
         @touchcancel="handleContinuousTouchEnd"
-        @click="showReaderHud"
+        @click="toggleReaderHud"
         style="background-color: {{readerStyle.bgColor}}">
         <div class="page-body">
           <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
@@ -71,7 +71,7 @@
         @touchstart="handleContinuousTouchStart"
         @touchend="handleContinuousTouchEnd"
         @touchcancel="handleContinuousTouchEnd"
-        @click="showReaderHud"
+        @click="toggleReaderHud"
         style="background-color: {{readerStyle.bgColor}}">
         <div class="page-body">
           <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
@@ -115,7 +115,6 @@
         onchange="handlePageSwipeChange"
         @rotation="handlePageSwipeCrown"
         onlongpress="handleLongPress"
-        @click="showReaderHud"
         style="background-color: {{readerStyle.bgColor}}">
         <div class="swipe-pane reader-pane" style="background-color: {{readerStyle.bgColor}}">
           <scroll
@@ -134,7 +133,7 @@
             @touchmove="handleTouchMove"
             @touchend="handleTouchEnd"
             @touchcancel="handleTouchCancel"
-            @click="showReaderHud"
+            @click="toggleReaderHud"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body">
               <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
@@ -163,7 +162,7 @@
             @touchmove="handleTouchMove"
             @touchend="handleTouchEnd"
             @touchcancel="handleTouchCancel"
-            @click="showReaderHud"
+            @click="toggleReaderHud"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body">
               <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
@@ -187,7 +186,7 @@
         </div>
       </swiper>
 
-      <div if="{{!isLoading && readerHudVisible}}" class="hud-top">
+      <div if="{{!isLoading && readerHudVisible}}" class="hud-top" @click="toggleReaderHud">
         <text style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
       </div>
       <div if="{{!isLoading && readerHudVisible}}" class="hud-bottom" @click="openCatalog">
@@ -284,7 +283,6 @@
   const CONTINUOUS_SEGMENT_BACKTRACK_BYTES = 512
   const AUTO_TICK_MS = 80
   const PAGE_TURN_COOLDOWN_MS = 300
-  const READER_HUD_HIDE_MS = 3000
   function normalizeNumber(value, fallback) {
     const n = Number(value)
     return isFinite(n) ? n : fallback
@@ -664,7 +662,6 @@
       this.stopClock()
       this.releaseKeepScreenOn()
       this.clearTipTimer()
-      this.clearReaderHudTimer()
     },
     onDestroy() {
       this.flushProgress()
@@ -677,7 +674,6 @@
       this.stopClock()
       this.releaseKeepScreenOn()
       this.clearTipTimer()
-      this.clearReaderHudTimer()
     },
     onBackPress() {
       // 目录抽屉打开时，返回键先收起抽屉，不退出阅读
@@ -697,7 +693,6 @@
       if (this._deferPrefetchTimer) clearTimeout(this._deferPrefetchTimer)
       if (this._turnSpinnerHideTimer) clearTimeout(this._turnSpinnerHideTimer)
       this.clearForceScrollTimer()
-      this.clearReaderHudTimer()
       if (this._saveTimer) clearTimeout(this._saveTimer)
       this._readerActive = true
       this._pageCache = {}
@@ -2748,26 +2743,12 @@
         this._tipWaitTimer = null
       }
     },
-    clearReaderHudTimer() {
-      if (this._readerHudTimer) {
-        clearTimeout(this._readerHudTimer)
-        this._readerHudTimer = null
-      }
-    },
     hideReaderHud() {
-      this.clearReaderHudTimer()
       this.readerHudVisible = false
     },
-    showReaderHud() {
+    toggleReaderHud() {
       if (this.isLoading || this.showReadTip || this.catalogOpen) return
-      this.readerHudVisible = true
-      this.clearReaderHudTimer()
-      this._readerHudTimer = setTimeout(() => {
-        this._readerHudTimer = null
-        if (!this.catalogOpen && !this.showReadTip) {
-          this.readerHudVisible = false
-        }
-      }, READER_HUD_HIDE_MS)
+      this.readerHudVisible = !this.readerHudVisible
     },
     closeReadTip() {
       // 倒计时未结束前不允许关闭，强制看完引导
@@ -3030,6 +3011,7 @@
     top: 0;
     left: 0;
     width: 100%;
+    background-color: transparent;
     height: 52px;
     justify-content: center;
     align-items: center;
@@ -3051,6 +3033,7 @@
     bottom: 0;
     left: 0;
     width: 100%;
+    background-color: transparent;
     height: 56px;
     justify-content: center;
     align-items: center;
