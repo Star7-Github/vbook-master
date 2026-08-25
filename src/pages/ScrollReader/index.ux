@@ -12,8 +12,50 @@
         <text style="color: {{readerStyle.dimColor}}">加载中...</text>
       </div>
 
+      <scroll
+        if="{{!isLoading && !pageMode}}"
+        id="continuousScroll"
+        class="page-scroll"
+        scroll-y="true"
+        bounces="false"
+        touch-focusable="true"
+        rotation-sensitivity="2"
+        scroll-top="{{ scrollTop }}"
+        onscroll="handleContinuousScroll"
+        onscrolltop="handleContinuousTop"
+        onscrollbottom="handleContinuousBottom"
+        onlongpress="handleLongPress"
+        @touchstart="handleContinuousTouchStart"
+        @touchend="handleContinuousTouchEnd"
+        @touchcancel="handleContinuousTouchEnd"
+        style="background-color: {{readerStyle.bgColor}}">
+        <div class="page-body">
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
+          <div id="continuousFirst" class="continuous-segment">
+            <text
+              class="page-text"
+              style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+              {{ continuousFirstText }}
+            </text>
+          </div>
+          <div if="{{continuousSecondText}}" id="continuousSecond" class="continuous-segment">
+            <text
+              class="page-text"
+              style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+              {{ continuousSecondText }}
+            </text>
+          </div>
+          <text
+            if="{{continuousChapterEnded && currentChapter < totalChapters - 1}}"
+            class="continuous-next-chapter"
+            style="color: {{readerStyle.dimColor}}"
+            @click="goNextContinuousChapter">下一章</text>
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 100 : 30}}px"></div>
+        </div>
+      </scroll>
+
       <swiper
-        if="{{!isLoading}}"
+        if="{{!isLoading && pageMode}}"
         id="pageSwipe"
         class="page-swiper"
         index="{{swipeIndex}}"
@@ -105,7 +147,8 @@
       <div class="tip-panel" @click="stopEvent">
         <text class="tip-title">阅读提示</text>
         <text class="tip-line">中间上下滚动正文</text>
-        <text class="tip-line">轻点左右边缘翻页</text>
+        <text if="{{pageMode}}" class="tip-line">轻点左右边缘翻页</text>
+        <text if="{{!pageMode}}" class="tip-line">章节末尾可继续下一章</text>
         <text class="tip-line">长按屏幕打开目录</text>
         <div
           class="tip-button {{tipCountdown > 0 ? 'tip-button-disabled' : ''}}"
@@ -181,6 +224,9 @@
   const PAGE_EXTRA_BYTES = 12
   const PRELOAD_PAGES = 4
   const PRELOAD_IMMEDIATE_PAGES = 2
+  const CONTINUOUS_SEGMENT_BYTES = 1536
+  const CONTINUOUS_SEGMENT_TRAILING_BYTES = 768
+  const CONTINUOUS_SEGMENT_BACKTRACK_BYTES = 512
   const AUTO_TICK_MS = 80
   const PAGE_TURN_COOLDOWN_MS = 300
   function normalizeNumber(value, fallback) {
@@ -200,7 +246,28 @@
     return (byte & 0xc0) === 0x80
   }
 
-  function decodeFixedPage(bytes, localStart) {
+  function findUtf8SafeEnd(bytes, localStart, targetLength) {
+    if (!bytes || bytes.length <= localStart) return localStart
+
+    let end = Math.min(bytes.length, localStart + targetLength)
+    if (end < bytes.length && end > localStart && isContinuationByte(bytes[end])) {
+      let lead = end - 1
+      while (lead >= localStart && isContinuationByte(bytes[lead])) {
+        lead--
+      }
+      if (lead >= localStart) {
+        const needed = utf8CharLength(bytes[lead])
+        if (lead + needed <= bytes.length) {
+          end = lead + needed
+        } else {
+          end = lead
+        }
+      }
+    }
+    return end
+  }
+
+  function decodeByteRange(bytes, localStart, targetLength) {
     if (!bytes || bytes.length <= localStart) {
       return ''
     }
@@ -210,24 +277,34 @@
       start++
     }
 
-    let end = Math.min(bytes.length, localStart + PAGE_BYTES)
-    if (end < bytes.length && end > start && isContinuationByte(bytes[end])) {
-      let lead = end - 1
-      while (lead >= start && isContinuationByte(bytes[lead])) {
-        lead--
-      }
-      if (lead >= start) {
-        const needed = utf8CharLength(bytes[lead])
-        if (lead + needed <= bytes.length) {
-          end = lead + needed
-        } else {
-          end = lead
-        }
-      }
-    }
+    const end = findUtf8SafeEnd(bytes, start, targetLength)
 
     if (end <= start) return ''
     return utf8Decode(bytes.slice(start, end)).replace(/\r/g, '')
+  }
+
+  function decodeFixedPage(bytes, localStart) {
+    return decodeByteRange(bytes, localStart, PAGE_BYTES)
+  }
+
+  function findContinuousSegmentEnd(bytes) {
+    if (!bytes || bytes.length === 0) return 0
+
+    const target = Math.min(CONTINUOUS_SEGMENT_BYTES, bytes.length)
+    const forwardLimit = Math.min(
+      bytes.length,
+      CONTINUOUS_SEGMENT_BYTES + CONTINUOUS_SEGMENT_TRAILING_BYTES
+    )
+    for (let i = target; i < forwardLimit; i++) {
+      if (bytes[i] === 10) return i + 1
+    }
+
+    const backwardLimit = Math.max(0, target - CONTINUOUS_SEGMENT_BACKTRACK_BYTES)
+    for (let i = target - 1; i >= backwardLimit; i--) {
+      if (bytes[i] === 10) return i + 1
+    }
+
+    return findUtf8SafeEnd(bytes, 0, target)
   }
 
   function isSourceNoiseLine(line) {
@@ -375,6 +452,9 @@
       currentPageText: '',
       prevPageText: '',
       nextPageText: '',
+      continuousFirstText: '',
+      continuousSecondText: '',
+      continuousChapterEnded: false,
       currentTime: '00:00',
       scrollTop: 0,
       swipeIndex: 0,
@@ -560,6 +640,19 @@
       this._readerActive = true
       this._pageCache = {}
       this._pageReads = {}
+      this._continuousFirst = null
+      this._continuousSecond = null
+      this._continuousPreparedNext = null
+      this._continuousPreparedPrev = null
+      this._continuousBusy = false
+      this._continuousBusyType = ''
+      this._continuousNextWaiters = []
+      this._continuousPrevWaiters = []
+      this._continuousTransitioning = false
+      this._continuousHasUserScrolled = false
+      this._continuousEdgeIgnoreUntil = 0
+      this._continuousResumeStart = null
+      this._continuousResumeScrollTop = 0
       this._chapterLoadId = (this._chapterLoadId || 0) + 1
       this._clockTimer = this._clockTimer || null
       this._autoTimer = null
@@ -608,6 +701,7 @@
       } catch (e) {}
     },
     getCurrentScrollId() {
+      if (!this.pageMode) return 'continuousScroll'
       return this.activeScrollSlot === 1 ? 'pageScrollB' : 'pageScrollA'
     },
     focusCurrentScroll(delay) {
@@ -822,7 +916,7 @@
             : 1
         return `${chapterText} · ${this.currentPageIndex + 1}-${this.pageModeSliceIndex + 1}/${sliceCount}`
       }
-      return `${chapterText} · ${this.currentPageIndex + 1}`
+      return chapterText
     },
     loadHistory(callback) {
       const metaUri = `internal://files/book_${this.bookId}.json`
@@ -841,6 +935,29 @@
               0,
               normalizeNumber(meta.scrollTop, 0)
             )
+            if (!this.pageMode) {
+              const savedStart =
+                typeof meta.continuousStartByte === 'number'
+                  ? meta.continuousStartByte
+                  : typeof meta.pageStartByte === 'number'
+                    ? meta.pageStartByte
+                    : typeof meta.chunkPageIndex === 'number'
+                      ? meta.chunkPageIndex * PAGE_BYTES
+                      : typeof meta.pageIndex === 'number'
+                        ? meta.pageIndex * PAGE_BYTES
+                        : 0
+              this._continuousResumeStart = Math.max(
+                0,
+                Number(savedStart) || 0
+              )
+              this._continuousResumeScrollTop = Math.max(
+                0,
+                normalizeNumber(
+                  meta.continuousScrollTop,
+                  this.resumeScrollTop
+                )
+              )
+            }
             this.pageModeSliceIndex = Math.max(
               0,
               Number(meta.pageModeSliceIndex || meta.pageSliceIndex) || 0
@@ -861,6 +978,8 @@
             this.currentPageIndex = 0
             this.pageModeSliceIndex = 0
             this.resumeScrollTop = 0
+            this._continuousResumeStart = 0
+            this._continuousResumeScrollTop = 0
           }
           if (callback) callback()
         },
@@ -868,6 +987,8 @@
           this.currentPageIndex = 0
           this.pageModeSliceIndex = 0
           this.resumeScrollTop = 0
+          this._continuousResumeStart = 0
+          this._continuousResumeScrollTop = 0
           if (callback) callback()
         },
       })
@@ -888,12 +1009,47 @@
       this.currentPageText = ''
       this.prevPageText = ''
       this.nextPageText = ''
+      this.resetContinuousWindow()
       this.readerBodyVisible = true
       this.pageModeSliceIndex = 0
       this._pageSlices = []
       this.stopAutoMode()
     },
+    resetContinuousWindow() {
+      this.continuousFirstText = ''
+      this.continuousSecondText = ''
+      this.continuousChapterEnded = false
+      this._continuousFirst = null
+      this._continuousSecond = null
+      this._continuousPreparedNext = null
+      this._continuousPreparedPrev = null
+      this._continuousBusy = false
+      this._continuousBusyType = ''
+      this._continuousNextWaiters = []
+      this._continuousPrevWaiters = []
+      this._continuousTransitioning = false
+      this._continuousHasUserScrolled = false
+      this._continuousEdgeIgnoreUntil = 0
+    },
     loadChapter(index, pageIndex, sliceIndex, rebuildScrollBody) {
+      if (!this.pageMode) {
+        const start = Math.max(
+          0,
+          Number(
+            this._continuousResumeStart != null
+              ? this._continuousResumeStart
+              : 0
+          ) || 0
+        )
+        const scrollTop = Math.max(
+          0,
+          normalizeNumber(this._continuousResumeScrollTop, 0)
+        )
+        this._continuousResumeStart = null
+        this._continuousResumeScrollTop = 0
+        this.loadContinuousChapter(index, start, scrollTop)
+        return
+      }
       this._chapterLoadId = (this._chapterLoadId || 0) + 1
       const loadId = this._chapterLoadId
       const targetPage =
@@ -929,6 +1085,452 @@
       } else {
         this.showPage(targetPage, targetSlice, shouldRebuildScrollBody)
       }
+    },
+    loadContinuousChapter(index, startByte, resumeScrollTop) {
+      this._chapterLoadId = (this._chapterLoadId || 0) + 1
+      const loadId = this._chapterLoadId
+      this.currentChapter = Math.max(0, Number(index) || 0)
+      this.currentPageIndex = 0
+      this.isLoading = true
+      this.resetChapterState()
+      this.updateTitle(this.currentChapter)
+      this._filePath = `internal://files/book_data_${this.bookId}/${this.currentChapter}.txt`
+      this._continuousFileSize = 0
+      this._continuousResumeStart = null
+      this._continuousResumeScrollTop = 0
+      this.beginTurnSpinner()
+
+      file.get({
+        uri: this._filePath,
+        success: (info) => {
+          if (this._chapterLoadId !== loadId) return
+          const fileSize = Math.max(0, Number(info && info.length) || 0)
+          this._continuousFileSize = fileSize
+          if (fileSize <= 0) {
+            this.continuousFirstText = '本章暂无内容'
+            this.currentPageText = this.continuousFirstText
+            this.continuousChapterEnded = true
+            this.isLoading = false
+            this.hideTurnSpinnerNow()
+            return
+          }
+
+          const safeStart = Math.min(
+            Math.max(0, Number(startByte) || 0),
+            Math.max(0, fileSize - 1)
+          )
+          this.readContinuousSegment(
+            safeStart,
+            safeStart > 0,
+            (first) => {
+              if (this._chapterLoadId !== loadId || !first) {
+                this.showContinuousReadError(loadId)
+                return
+              }
+              if (first.end >= fileSize) {
+                this.applyContinuousInitialWindow(
+                  first,
+                  null,
+                  resumeScrollTop,
+                  loadId
+                )
+                return
+              }
+              this.readContinuousSegment(
+                first.end,
+                !first.endsWithLineBreak,
+                (second) => {
+                  if (this._chapterLoadId !== loadId || !second) {
+                    this.showContinuousReadError(loadId)
+                    return
+                  }
+                  this.applyContinuousInitialWindow(
+                    first,
+                    second,
+                    resumeScrollTop,
+                    loadId
+                  )
+                }
+              )
+            }
+          )
+        },
+        fail: () => {
+          if (this._chapterLoadId !== loadId) return
+          this.showContinuousReadError(loadId)
+        },
+      })
+    },
+    showContinuousReadError(loadId) {
+      if (this._chapterLoadId !== loadId) return
+      this.resetContinuousWindow()
+      this.continuousFirstText = '本章尚未下载'
+      this.currentPageText = this.continuousFirstText
+      this.continuousChapterEnded = true
+      this.isLoading = false
+      this.hideTurnSpinnerNow()
+    },
+    readContinuousSegment(offset, startsInsideParagraph, callback) {
+      const start = Math.max(0, Number(offset) || 0)
+      const fileSize = Math.max(0, Number(this._continuousFileSize) || 0)
+      const loadId = this._chapterLoadId
+      if (start >= fileSize) {
+        if (callback) callback(null)
+        return
+      }
+      const length = Math.min(
+        fileSize - start,
+        CONTINUOUS_SEGMENT_BYTES + CONTINUOUS_SEGMENT_TRAILING_BYTES
+      )
+      file.readArrayBuffer({
+        uri: this._filePath,
+        position: start,
+        length: length,
+        success: (res) => {
+          if (this._chapterLoadId !== loadId) return
+          const raw = res && res.buffer ? res.buffer : new Uint8Array(0)
+          const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+          if (bytes.length === 0) {
+            if (callback) callback(null)
+            return
+          }
+          const used = Math.max(1, findContinuousSegmentEnd(bytes))
+          const rawText = decodeByteRange(bytes, 0, used)
+          let text = cleanPageText(
+            rawText,
+            Math.floor(start / CONTINUOUS_SEGMENT_BYTES)
+          )
+          if (startsInsideParagraph) {
+            text = text.replace(/^\u3000\u3000/, '')
+          }
+          if (callback) {
+            callback({
+              start: start,
+              end: Math.min(fileSize, start + used),
+              text: text,
+              endsWithLineBreak: bytes[used - 1] === 10,
+            })
+          }
+        },
+        fail: () => {
+          if (this._chapterLoadId !== loadId) return
+          if (callback) callback(null)
+        },
+      })
+    },
+    applyContinuousInitialWindow(first, second, resumeScrollTop, loadId) {
+      if (this._chapterLoadId !== loadId) return
+      this._continuousFirst = first
+      this._continuousSecond = second
+      this._continuousPreparedNext = null
+      this._continuousPreparedPrev = null
+      this.continuousFirstText = first ? first.text : ''
+      this.continuousSecondText = second ? second.text : ''
+      this.continuousChapterEnded = !second || second.end >= this._continuousFileSize
+      this.currentPageText = this.continuousFirstText
+      this.currentPageIndex = Math.floor(
+        Math.max(0, Number(first && first.start) || 0) / PAGE_BYTES
+      )
+      this.scrollTop = 0
+      this._lastScrollY = 0
+      this._autoScrollTop = 0
+      this._pageAtBottom = false
+      this._continuousEdgeIgnoreUntil = Date.now() + 500
+      this.isLoading = false
+      this.refreshScrollMetricsSoon()
+      this.focusCurrentScroll(100)
+      this.saveProgressThrottled()
+      this.endTurnSpinner()
+      this.resumeAutoMode(500)
+
+      const target = Math.max(0, normalizeNumber(resumeScrollTop, 0))
+      if (target > 0) {
+        setTimeout(() => {
+          if (this._chapterLoadId !== loadId || this.pageMode) return
+          this.forceScrollTo(target)
+          this._lastScrollY = target
+          this._autoScrollTop = target
+          this.refreshScrollMetricsSoon()
+        }, 80)
+      }
+    },
+    prepareContinuousNext(callback) {
+      const second = this._continuousSecond
+      if (!second || second.end >= this._continuousFileSize) {
+        if (callback) callback(null)
+        return
+      }
+      if (this._continuousPreparedNext) {
+        if (callback) callback(this._continuousPreparedNext)
+        return
+      }
+      if (this._continuousBusy) {
+        if (this._continuousBusyType === 'next' && callback) {
+          this._continuousNextWaiters.push(callback)
+        }
+        return
+      }
+      this._continuousBusy = true
+      this._continuousBusyType = 'next'
+      const loadId = this._chapterLoadId
+      const finish = (segment) => {
+        if (this._chapterLoadId !== loadId) return
+        this._continuousBusy = false
+        this._continuousBusyType = ''
+        if (segment) this._continuousPreparedNext = segment
+        const callbacks = this._continuousNextWaiters || []
+        this._continuousNextWaiters = []
+        if (callback) callbacks.unshift(callback)
+        for (let i = 0; i < callbacks.length; i++) {
+          callbacks[i](segment)
+        }
+      }
+      this.readContinuousSegment(
+        second.end,
+        !second.endsWithLineBreak,
+        finish
+      )
+    },
+    prepareContinuousPrevious(callback) {
+      const first = this._continuousFirst
+      if (!first || first.start <= 0) {
+        if (callback) callback(null)
+        return
+      }
+      if (this._continuousPreparedPrev) {
+        if (callback) callback(this._continuousPreparedPrev)
+        return
+      }
+      if (this._continuousBusy) {
+        if (this._continuousBusyType === 'prev' && callback) {
+          this._continuousPrevWaiters.push(callback)
+        }
+        return
+      }
+      this._continuousBusy = true
+      this._continuousBusyType = 'prev'
+      const loadId = this._chapterLoadId
+      const finish = (segment) => {
+        if (this._chapterLoadId !== loadId) return
+        this._continuousBusy = false
+        this._continuousBusyType = ''
+        if (segment) this._continuousPreparedPrev = segment
+        const callbacks = this._continuousPrevWaiters || []
+        this._continuousPrevWaiters = []
+        if (callback) callbacks.unshift(callback)
+        for (let i = 0; i < callbacks.length; i++) {
+          callbacks[i](segment)
+        }
+      }
+      const end = first.start
+      const lookback = Math.min(
+        end,
+        CONTINUOUS_SEGMENT_BYTES + CONTINUOUS_SEGMENT_TRAILING_BYTES
+      )
+      const readStart = Math.max(0, end - lookback)
+      file.readArrayBuffer({
+        uri: this._filePath,
+        position: readStart,
+        length: end - readStart,
+        success: (res) => {
+          if (this._chapterLoadId !== loadId) return
+          const raw = res && res.buffer ? res.buffer : new Uint8Array(0)
+          const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+          if (bytes.length === 0) {
+            finish(null)
+            return
+          }
+          const target = Math.max(0, bytes.length - CONTINUOUS_SEGMENT_BYTES)
+          let localStart = target
+          for (let i = target; i < bytes.length; i++) {
+            if (bytes[i] === 10) {
+              localStart = i + 1
+              break
+            }
+          }
+          while (localStart < bytes.length && isContinuationByte(bytes[localStart])) {
+            localStart++
+          }
+          const text = cleanPageText(
+            decodeByteRange(bytes, localStart, bytes.length - localStart),
+            Math.floor((readStart + localStart) / CONTINUOUS_SEGMENT_BYTES)
+          ).replace(/^\u3000\u3000/, '')
+          const segment = {
+            start: readStart + localStart,
+            end: end,
+            text: text,
+            endsWithLineBreak: bytes[bytes.length - 1] === 10,
+          }
+          finish(segment)
+        },
+        fail: () => {
+          if (this._chapterLoadId !== loadId) return
+          finish(null)
+        },
+      })
+    },
+    getContinuousSegmentHeight(id, fallbackText, callback) {
+      const fallback = this.estimateTextHeight(fallbackText || '')
+      const el = this.$element && this.$element(id)
+      if (!el || !el.getBoundingClientRect) {
+        callback(fallback)
+        return
+      }
+      el.getBoundingClientRect({
+        success: (rect) => callback(Math.max(0, Number(rect && rect.height) || fallback)),
+        fail: () => callback(fallback),
+      })
+    },
+    applyContinuousNext(segment) {
+      const first = this._continuousFirst
+      const second = this._continuousSecond
+      if (!first || !second || !segment) {
+        this._continuousTransitioning = false
+        return
+      }
+      const oldScrollTop = Math.max(
+        0,
+        normalizeNumber(this._lastScrollY, this.scrollTop)
+      )
+      const loadId = this._chapterLoadId
+      this.getContinuousSegmentHeight('continuousFirst', first.text, (height) => {
+        if (this._chapterLoadId !== loadId || this.pageMode) return
+        this._continuousPreparedPrev = null
+        this._continuousFirst = second
+        this._continuousSecond = segment
+        this._continuousPreparedNext = null
+        this.continuousFirstText = second.text
+        this.continuousSecondText = segment.text
+        this.continuousChapterEnded = segment.end >= this._continuousFileSize
+        this.currentPageText = second.text
+        this.currentPageIndex = Math.floor(second.start / PAGE_BYTES)
+        const target = Math.max(0, oldScrollTop - Math.max(0, height))
+        this.scrollTop = target
+        this._lastScrollY = target
+        this._autoScrollTop = target
+        this._pageAtBottom = false
+        this._continuousEdgeIgnoreUntil = Date.now() + 280
+        this._continuousTransitioning = false
+        setTimeout(() => {
+          if (this._chapterLoadId === loadId && !this.pageMode) {
+            this.forceScrollTo(target)
+            this.refreshScrollMetricsSoon()
+            this.resumeAutoMode(320)
+          }
+        }, 20)
+        this.saveProgressThrottled()
+      })
+    },
+    applyContinuousPrevious(segment) {
+      const first = this._continuousFirst
+      const second = this._continuousSecond
+      if (!first || !segment) {
+        this._continuousTransitioning = false
+        return
+      }
+      const loadId = this._chapterLoadId
+      this._continuousPreparedNext = second || null
+      this._continuousPreparedPrev = null
+      this._continuousFirst = segment
+      this._continuousSecond = first
+      this.continuousFirstText = segment.text
+      this.continuousSecondText = first.text
+      this.continuousChapterEnded = false
+      this.currentPageText = segment.text
+      this.currentPageIndex = Math.floor(segment.start / PAGE_BYTES)
+      this._pageAtBottom = false
+      this._continuousEdgeIgnoreUntil = Date.now() + 280
+      setTimeout(() => {
+        if (this._chapterLoadId !== loadId || this.pageMode) return
+        this.getContinuousSegmentHeight('continuousFirst', segment.text, (height) => {
+          if (this._chapterLoadId !== loadId || this.pageMode) return
+          const target = Math.max(0, Math.round(height))
+          this.scrollTop = target
+          this._lastScrollY = target
+          this._autoScrollTop = target
+          this._continuousTransitioning = false
+          this.forceScrollTo(target)
+          this.refreshScrollMetricsSoon()
+          this.saveProgressThrottled()
+        })
+      }, 20)
+    },
+    advanceContinuousWindow() {
+      if (this.pageMode || this._continuousTransitioning) return
+      const second = this._continuousSecond
+      if (!second) return
+      if (second.end >= this._continuousFileSize) {
+        this.continuousChapterEnded = true
+        this._pageAtBottom = true
+        return
+      }
+      this._continuousTransitioning = true
+      this.prepareContinuousNext((segment) => {
+        if (!segment) {
+          this._continuousTransitioning = false
+          return
+        }
+        this.applyContinuousNext(segment)
+      })
+    },
+    retreatContinuousWindow() {
+      if (this.pageMode || this._continuousTransitioning) return
+      const first = this._continuousFirst
+      if (!first || first.start <= 0) return
+      this._continuousTransitioning = true
+      this.prepareContinuousPrevious((segment) => {
+        if (!segment) {
+          this._continuousTransitioning = false
+          return
+        }
+        this.applyContinuousPrevious(segment)
+      })
+    },
+    handleContinuousScroll(evt) {
+      const y = Math.max(0, normalizeNumber(evt && evt.scrollY, 0))
+      this._lastScrollY = y
+      if (y > 4) this._continuousHasUserScrolled = true
+      if (!this._autoTimer) this._autoScrollTop = y
+      if (this._continuousTransitioning) return
+      if (Date.now() < (this._continuousEdgeIgnoreUntil || 0)) return
+      const remaining = Math.max(0, (this._maxScrollTop || 0) - y)
+      if (remaining <= this.estimateViewportHeight()) {
+        this.prepareContinuousNext()
+      }
+      if (this._continuousHasUserScrolled && y <= this.estimateViewportHeight()) {
+        this.prepareContinuousPrevious()
+      }
+      this.saveProgressThrottled()
+    },
+    handleContinuousBottom() {
+      if (this.pageMode) return
+      if (Date.now() < (this._continuousEdgeIgnoreUntil || 0)) return
+      if (!this._continuousHasUserScrolled && !this.autoMode) return
+      this._pageAtBottom = true
+      this.advanceContinuousWindow()
+    },
+    handleContinuousTop() {
+      if (this.pageMode) return
+      if (Date.now() < (this._continuousEdgeIgnoreUntil || 0)) return
+      if (!this._continuousHasUserScrolled) return
+      this.retreatContinuousWindow()
+    },
+    handleContinuousTouchStart() {
+      this._readerTouching = true
+      this._continuousHasUserScrolled = true
+      this.pauseAutoMode()
+      this.focusCurrentScroll(0)
+    },
+    handleContinuousTouchEnd() {
+      this._readerTouching = false
+      this.saveProgressThrottled()
+      this.resumeAutoMode(600)
+    },
+    goNextContinuousChapter() {
+      if (this.pageMode || this.currentChapter >= this.totalChapters - 1) return
+      this._continuousResumeStart = 0
+      this._continuousResumeScrollTop = 0
+      this.loadContinuousChapter(this.currentChapter + 1, 0, 0)
     },
     readPage(pageIndex, callback) {
       const index = Math.max(0, Number(pageIndex) || 0)
@@ -1387,6 +1989,15 @@
     },
     nextPage(fromAuto) {
       if (this.isLoading) return
+      if (!this.pageMode) {
+        const second = this._continuousSecond
+        if (second && second.end >= this._continuousFileSize) {
+          if (fromAuto) this.goNextContinuousChapter()
+        } else {
+          this.advanceContinuousWindow()
+        }
+        return
+      }
       if (!fromAuto) {
         this.pauseAutoMode()
         this.syncScrollTopBeforePageTurn()
@@ -1426,6 +2037,10 @@
     },
     prevPage() {
       if (this.isLoading) return
+      if (!this.pageMode) {
+        this.retreatContinuousWindow()
+        return
+      }
       this.pauseAutoMode()
       this.syncScrollTopBeforePageTurn()
       if (this.pageMode && this.pageModeSliceIndex > 0) {
@@ -1515,6 +2130,17 @@
       return count * lh + 24
     },
     estimateMaxScrollTop() {
+      if (!this.pageMode) {
+        const first = this.continuousFirstText || ''
+        const second = this.continuousSecondText || ''
+        return Math.max(
+          0,
+          this.estimateTextHeight(first) +
+            this.estimateTextHeight(second) +
+            80 -
+            this.estimateViewportHeight()
+        )
+      }
       return Math.max(
         0,
         this.estimateTextHeight(this.currentPageText) - this.estimateViewportHeight()
@@ -1973,6 +2599,8 @@
       this.entryType = 'catalog'
       this.currentPageIndex = 0
       this.resumeScrollTop = 0
+      this._continuousResumeStart = 0
+      this._continuousResumeScrollTop = 0
       this.loadChapter(target, 0, 0, true)
     },
     catalogBack(e) {
@@ -2030,7 +2658,12 @@
     },
     buildProgressMeta() {
       const now = Date.now()
-      const pageIndex = this.currentPageIndex
+      const continuousStart = this._continuousFirst
+        ? Math.max(0, Number(this._continuousFirst.start) || 0)
+        : 0
+      const pageIndex = this.pageMode
+        ? this.currentPageIndex
+        : Math.floor(continuousStart / PAGE_BYTES)
       const scrollTop = this.pageMode
         ? 0
         : Math.max(0, Math.round(normalizeNumber(this._lastScrollY, 0)))
@@ -2040,13 +2673,17 @@
         chapterCount: this.totalChapters,
         currentChapter: this.currentChapter,
         isOffline: false,
-        progressMode: this.pageMode ? 'page' : 'chunk',
+        progressMode: this.pageMode ? 'page' : 'continuous',
         lastReadAt: now,
         updatedAt: now,
         chunkPageIndex: pageIndex,
         pageIndex: pageIndex,
-        pageStartByte: this.currentPageIndex * PAGE_BYTES,
+        pageStartByte: this.pageMode
+          ? this.currentPageIndex * PAGE_BYTES
+          : continuousStart,
         scrollTop: scrollTop,
+        continuousStartByte: this.pageMode ? undefined : continuousStart,
+        continuousScrollTop: this.pageMode ? undefined : scrollTop,
         pageModeChunkIndex: this.pageMode ? this.currentPageIndex : undefined,
         pageModeSliceIndex: this.pageMode ? this.pageModeSliceIndex : undefined,
       }
@@ -2165,6 +2802,22 @@
     align-items: center;
     padding-top: 8px;
     padding-bottom: 24px;
+  }
+  .continuous-segment {
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+  }
+  .continuous-next-chapter {
+    width: 180px;
+    height: 64px;
+    line-height: 64px;
+    margin-top: 24px;
+    margin-bottom: 20px;
+    text-align: center;
+    font-size: 26px;
+    border-radius: 32px;
+    background-color: rgba(127, 127, 127, 0.16);
   }
   .tail-pad {
     width: 100%;

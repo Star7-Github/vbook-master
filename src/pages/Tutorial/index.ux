@@ -12,31 +12,28 @@
     <list-item type="sec" class="tut-row">
       <div class="tut-section">
         <text class="tut-h">阅读</text>
-        <text class="tut-p">上下滑动（整屏都可）：浏览本页正文</text>
-        <text class="tut-p">轻点右侧：翻下一页</text>
-        <text class="tut-p">轻点左侧：翻上一页</text>
+        <text class="tut-p">上下滑动（整屏都可）：连续浏览本章</text>
+        <text class="tut-p">读到章节末尾：点“下一章”继续阅读</text>
+        <text class="tut-p">开启翻页模式后：轻点左右边缘翻页</text>
         <text class="tut-p">长按屏幕：打开目录</text>
       </div>
     </list-item>
 
     <list-item type="demo" class="tut-row">
       <div class="tut-section">
-        <text class="tut-h">翻页区域</text>
+        <text class="tut-h">连续阅读</text>
         <stack
           class="demo-screen {{$device.deviceType == 'watch-round' ? 'demo-round' : 'demo-square'}}">
           <div class="demo-text">
             <text class="demo-line">正文……</text>
-            <text class="demo-line">上下滑动看本页</text>
+            <text class="demo-line">上下滑动连续阅读</text>
             <text class="demo-line">……正文</text>
           </div>
-          <div class="demo-zone demo-left">
-            <text class="zone-txt">‹ 上一页</text>
-          </div>
-          <div class="demo-zone demo-right">
-            <text class="zone-txt">下一页 ›</text>
+          <div class="demo-next">
+            <text class="zone-txt">下一章</text>
           </div>
         </stack>
-        <text class="demo-cap">整屏都能上下滑动看正文；轻点左右边缘才翻页</text>
+        <text class="demo-cap">一章内可连续上下滚动，读完后再进入下一章</text>
       </div>
     </list-item>
 
@@ -144,21 +141,15 @@
     font-size: 20px;
     line-height: 32px;
   }
-  .demo-zone {
+  .demo-next {
     position: absolute;
-    top: 58px;
-    width: 92px;
-    height: 204px;
+    bottom: 28px;
+    width: 106px;
+    height: 42px;
+    border-radius: 21px;
+    background-color: rgba(51, 153, 255, 0.26);
     justify-content: center;
     align-items: center;
-  }
-  .demo-left {
-    left: 0;
-    background-color: rgba(51, 153, 255, 0.16);
-  }
-  .demo-right {
-    right: 0;
-    background-color: rgba(51, 153, 255, 0.32);
   }
   .zone-txt {
     color: #66b3ff;

@@ -44,7 +44,7 @@
       <div class="setting-item">
         <div class="label-des">
           <text class="label">翻页模式</text>
-          <text class="des">{{ pageMode ? '一屏文字，左右翻页' : '滚动+左右翻页' }}</text>
+          <text class="des">{{ pageMode ? '一屏文字，左右翻页' : '整章连续滚动' }}</text>
         </div>
         <switch checked="{{ pageMode }}" @change="changePageMode"></switch>
       </div>
