@@ -40,6 +40,11 @@
 
       // 内部状态
       progressPercent: 0,
+      resumeMetaReady: false,
+      resumeContinuousStartByte: 0,
+      resumeContinuousScrollTop: 0,
+      resumePageIndex: 0,
+      resumePageModeSliceIndex: 0,
     },
     onInit() {
       console.log('书籍详情页 初始化', this.bookName)
@@ -62,6 +67,32 @@
             if (meta.chapterCount != null) {
               this.chapterCount = Number(meta.chapterCount) || 0
             }
+            const savedPageIndex = Math.max(
+              0,
+              Number(
+                meta.pageModeChunkIndex != null
+                  ? meta.pageModeChunkIndex
+                  : meta.chunkPageIndex != null
+                    ? meta.chunkPageIndex
+                    : meta.pageIndex
+              ) || 0
+            )
+            this.resumeMetaReady = true
+            this.resumeContinuousStartByte =
+              meta.continuousStartByte != null
+                ? meta.continuousStartByte
+                : meta.pageStartByte != null
+                  ? meta.pageStartByte
+                  : savedPageIndex * 4096
+            this.resumeContinuousScrollTop =
+              meta.continuousScrollTop != null
+                ? meta.continuousScrollTop
+                : meta.scrollTop || 0
+            this.resumePageIndex = savedPageIndex
+            this.resumePageModeSliceIndex =
+              meta.pageModeSliceIndex != null
+                ? meta.pageModeSliceIndex
+                : meta.pageSliceIndex || 0
             this.calcProgress()
           } catch (e) {}
         },
@@ -79,32 +110,33 @@
       this.progressPercent = p
     },
     startReading() {
-      this.getReaderUri((uri) => {
-        if (this.isLocal) {
-          router.push({
-            uri: uri,
-            params: {
-              title: this.bookName,
-              bookId: 'local_' + this.bookName,
-              entryType: 'continue',
-            },
-          })
-        } else {
-          router.push({
-            uri: uri,
-            params: {
-              bookId: this.bookId,
-              bookName: this.bookName,
-              chapterIndex: this.currentChapter,
-              chapterCount: this.chapterCount,
-              entryType: 'continue',
-            },
-          })
-        }
-      })
-    },
-    getReaderUri(callback) {
-      callback('pages/ScrollReader')
+      console.log(`[ReaderOpen] detail tap at=${Date.now()}`)
+      if (this.isLocal) {
+        router.push({
+          uri: 'pages/ScrollReader',
+          params: {
+            title: this.bookName,
+            bookId: 'local_' + this.bookName,
+            entryType: 'continue',
+          },
+        })
+      } else {
+        router.push({
+          uri: 'pages/ScrollReader',
+          params: {
+            bookId: this.bookId,
+            bookName: this.bookName,
+            chapterIndex: this.currentChapter,
+            chapterCount: this.chapterCount,
+            entryType: 'continue',
+            resumeMetaReady: this.resumeMetaReady,
+            resumeContinuousStartByte: this.resumeContinuousStartByte,
+            resumeContinuousScrollTop: this.resumeContinuousScrollTop,
+            resumePageIndex: this.resumePageIndex,
+            resumePageModeSliceIndex: this.resumePageModeSliceIndex,
+          },
+        })
+      }
     },
   }
 </script>
@@ -173,7 +205,7 @@
     align-items: center;
     margin-bottom: 30px;
     width: 300px;
-    background-color: #1a1a1a;
+    background-color: #262626;
     padding: 15px 30px;
     border-radius: 40px;
     justify-content: center;
@@ -187,4 +219,5 @@
     font-size: 32px;
     color: #ffffff;
   }
+
 </style>

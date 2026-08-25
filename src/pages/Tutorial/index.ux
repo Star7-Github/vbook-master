@@ -94,7 +94,7 @@
   .tut-section {
     width: 100%;
     flex-direction: column;
-    background-color: #1a1a1a;
+    background-color: #262626;
     border-radius: 22px;
     padding: 20px 22px 14px 22px;
     margin-bottom: 14px;

@@ -380,7 +380,7 @@
     width: 360px;
     flex-direction: column;
     align-items: center;
-    background-color: #252525;
+    background-color: #262626;
     border-radius: 28px;
   }
 

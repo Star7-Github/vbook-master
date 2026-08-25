@@ -179,6 +179,16 @@
         progress = Math.floor(((cur + 1) * 100) / total)
         if (progress > 100) progress = 100
       }
+      const savedPageIndex = Math.max(
+        0,
+        Number(
+          meta.pageModeChunkIndex != null
+            ? meta.pageModeChunkIndex
+            : meta.chunkPageIndex != null
+              ? meta.chunkPageIndex
+              : meta.pageIndex
+        ) || 0
+      )
       return {
         id: id,
         name: meta.name || meta.bookName || '未命名',
@@ -186,6 +196,20 @@
         chapterCount: total,
         lastReadAt: lastReadAt,
         progress: progress,
+        resumeMetaReady: true,
+        resumeContinuousStartByte:
+          meta.continuousStartByte != null
+            ? meta.continuousStartByte
+            : meta.pageStartByte != null
+              ? meta.pageStartByte
+              : savedPageIndex * 4096,
+        resumeContinuousScrollTop:
+          meta.continuousScrollTop != null
+            ? meta.continuousScrollTop
+            : meta.scrollTop,
+        resumePageIndex: savedPageIndex,
+        resumePageModeSliceIndex:
+          meta.pageModeSliceIndex != null ? meta.pageModeSliceIndex : meta.pageSliceIndex,
       }
     },
     getBookIdFromUri(uri) {
@@ -306,6 +330,7 @@
         prompt.showToast({ message: '暂无阅读记录' })
         return
       }
+      console.log(`[ReaderOpen] home tap at=${Date.now()}`)
       router.push({
         uri: '/pages/ScrollReader',
         params: {
@@ -314,6 +339,11 @@
           chapterIndex: this.recentBook.currentChapter,
           chapterCount: this.recentBook.chapterCount,
           entryType: 'continue',
+          resumeMetaReady: this.recentBook.resumeMetaReady,
+          resumeContinuousStartByte: this.recentBook.resumeContinuousStartByte,
+          resumeContinuousScrollTop: this.recentBook.resumeContinuousScrollTop,
+          resumePageIndex: this.recentBook.resumePageIndex,
+          resumePageModeSliceIndex: this.recentBook.resumePageModeSliceIndex,
         },
       })
     },

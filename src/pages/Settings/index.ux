@@ -30,7 +30,7 @@
         <text class="value">›</text>
       </div>
     </list-item>
-    <list-item type="li" class="itemWrapper">
+    <list-item if="{{!pageMode}}" type="li" class="itemWrapper">
       <div class="setting-item">
         <div class="label-des">
           <text class="label">自动模式</text>
@@ -60,7 +60,7 @@
       </div>
     </list-item>
 
-    <list-item type="li" class="itemWrapper">
+    <list-item if="{{!pageMode}}" type="li" class="itemWrapper">
       <div class="setting-item-column">
         <div class="speed-head">
           <text class="label">滚动速度</text>
@@ -74,23 +74,6 @@
           selected-color="#3399ff"
           block-color="#ffffff"
           @change="changeAutoScrollSpeed"></slider>
-      </div>
-    </list-item>
-
-    <list-item type="li" class="itemWrapper">
-      <div class="setting-item-column">
-        <div class="speed-head">
-          <text class="label">触底翻页</text>
-          <text class="value value-wide">{{ getDelayText() }}</text>
-        </div>
-        <slider
-          class="speed-slider"
-          min="500"
-          max="15000"
-          value="{{ autoPageDelayMs }}"
-          selected-color="#3399ff"
-          block-color="#ffffff"
-          @change="changeAutoPageDelay"></slider>
       </div>
     </list-item>
 
@@ -189,7 +172,6 @@
       pageMode: false,
       keepScreenOn: false,
       autoScrollSpeed: 8,
-      autoPageDelayMs: 3000,
       version: undefined,
     },
     onInit() {
@@ -204,17 +186,6 @@
     getPreviewTextColor() {
       if (this.theme === 'light' || this.theme === 'green') return '#000000'
       return '#ffffff'
-    },
-    getDelayText() {
-      const seconds = Math.round((this.autoPageDelayMs / 1000) * 10) / 10
-      return `${seconds}s`
-    },
-    normalizeMs(value, fallback) {
-      let next = Number(value) || fallback
-      next = Math.round(next / 100) * 100
-      if (next < 500) next = 500
-      if (next > 15000) next = 15000
-      return next
     },
     normalizeSpeed(value, fallback) {
       let next = Math.round(Number(value) || fallback)
@@ -241,14 +212,11 @@
               this.pageMode = !!(
                 settings.pageMode || settings.readMode === 'page'
               )
+              if (this.pageMode) this.autoMode = false
               this.keepScreenOn = !!settings.keepScreenOn
               this.autoScrollSpeed = this.normalizeSpeed(
                 settings.autoScrollSpeed,
                 8
-              )
-              this.autoPageDelayMs = this.normalizeMs(
-                settings.autoPageDelayMs || settings.autoPageMs,
-                3000
               )
               if (hadLegacyTrueScroll) this.saveSettings()
             } catch (e) {
@@ -268,10 +236,7 @@
         autoMode: this.autoMode,
         keepScreenOn: this.keepScreenOn,
         autoScroll: this.autoMode,
-        autoPage: this.autoMode,
         autoScrollSpeed: this.autoScrollSpeed,
-        autoPageDelayMs: this.autoPageDelayMs,
-        autoPageMs: this.autoPageDelayMs,
       }
       storage.set({
         key: 'reader_settings',
@@ -284,6 +249,7 @@
     },
     changePageMode(evt) {
       this.pageMode = !!(evt && evt.checked)
+      if (this.pageMode) this.autoMode = false
       this.saveSettings()
     },
     changeKeepScreenOn(evt) {
@@ -292,10 +258,6 @@
     },
     changeAutoScrollSpeed(evt) {
       this.autoScrollSpeed = this.normalizeSpeed(evt && evt.progress, 8)
-      this.saveSettings()
-    },
-    changeAutoPageDelay(evt) {
-      this.autoPageDelayMs = this.normalizeMs(evt && evt.progress, 3000)
       this.saveSettings()
     },
     changeFontSize(delta) {
@@ -378,7 +340,7 @@
       justify-content: space-between;
       align-items: center;
       margin-bottom: 15px;
-      background-color: rgba(255, 255, 255, 0.1);
+      background-color: #262626;
       padding: 10px 30px;
       border-radius: 30px;
       .label-des {
@@ -418,7 +380,7 @@
     width: 100%;
     flex-direction: column;
     margin-bottom: 15px;
-    background-color: rgba(255, 255, 255, 0.1);
+    background-color: #262626;
     padding: 12px 30px 18px 30px;
     border-radius: 30px;
   }
