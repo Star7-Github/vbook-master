@@ -1492,10 +1492,20 @@
       if (this._continuousTransitioning) return
       if (Date.now() < (this._continuousEdgeIgnoreUntil || 0)) return
       const remaining = Math.max(0, (this._maxScrollTop || 0) - y)
-      if (remaining <= this.estimateViewportHeight()) {
+      const viewport = this.estimateViewportHeight()
+      // 提前两屏预取；剩一屏时就完成窗口平移，避免用户先撞到底部、再被回填位置。
+      if (remaining <= viewport * 2) {
         this.prepareContinuousNext()
       }
-      if (this._continuousHasUserScrolled && y <= this.estimateViewportHeight()) {
+      if (
+        this._continuousHasUserScrolled &&
+        y > Math.max(12, Math.floor(viewport * 0.12)) &&
+        remaining <= viewport
+      ) {
+        this.advanceContinuousWindow()
+        return
+      }
+      if (this._continuousHasUserScrolled && y <= viewport) {
         this.prepareContinuousPrevious()
       }
       this.saveProgressThrottled()
