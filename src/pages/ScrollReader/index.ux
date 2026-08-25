@@ -190,22 +190,35 @@
         if="{{!isLoading && readerHudVisible}}"
         class="hud-top">
         <div
-          class="hud-pill"
+          class="hud-title-pill"
           style="background-color: {{readerStyle.cardBgColor}}"
           @click="toggleReaderHud">
-          <text style="color: {{readerStyle.dimColor}}">{{ currentTime }}</text>
+          <text class="hud-time" style="color: {{readerStyle.textColor}}">{{ currentTime }}</text>
+          <marquee class="hud-chapter" style="color: {{readerStyle.textColor}}">{{ title }}</marquee>
         </div>
       </div>
       <div
         if="{{!isLoading && readerHudVisible}}"
         class="hud-bottom">
         <div
+          class="hud-nav-button hud-nav-left {{currentChapter <= 0 ? 'hud-nav-disabled' : ''}}"
+          style="background-color: {{readerStyle.cardBgColor}}"
+          @click="goPrevChapterFromHud">
+          <text class="hud-nav-arrow" style="color: {{readerStyle.textColor}}">‹</text>
+        </div>
+        <div
           class="hud-pill"
           style="background-color: {{readerStyle.cardBgColor}}"
           @click="openCatalog">
-          <text style="color: {{readerStyle.dimColor}}">
+          <text style="color: {{readerStyle.textColor}}">
             {{ getReaderProgressText() }}
           </text>
+        </div>
+        <div
+          class="hud-nav-button hud-nav-right {{totalChapters <= 0 || currentChapter >= totalChapters - 1 ? 'hud-nav-disabled' : ''}}"
+          style="background-color: {{readerStyle.cardBgColor}}"
+          @click="goNextChapterFromHud">
+          <text class="hud-nav-arrow" style="color: {{readerStyle.textColor}}">›</text>
         </div>
       </div>
     </div>
@@ -2316,6 +2329,11 @@
         this.resumeAutoMode(600)
       }
     },
+    goPrevChapterFromHud(e) {
+      if (e && e.stopPropagation) e.stopPropagation()
+      if (this.isLoading || this.currentChapter <= 0) return
+      this.prevChapter(true)
+    },
     nextChapter(resetScrollBody) {
       this.pauseAutoMode()
       this._returnChapterOnNext = null
@@ -2330,6 +2348,17 @@
       }
       this.currentChapter++
       this.loadChapter(this.currentChapter, 0, 0, resetScrollBody !== false)
+    },
+    goNextChapterFromHud(e) {
+      if (e && e.stopPropagation) e.stopPropagation()
+      if (
+        this.isLoading ||
+        this.totalChapters <= 0 ||
+        this.currentChapter >= this.totalChapters - 1
+      ) {
+        return
+      }
+      this.nextChapter(true)
     },
     estimateViewportHeight() {
       const measured = Math.max(
@@ -3025,46 +3054,79 @@
     top: 12px;
     left: 0;
     width: 100%;
-    height: 48px;
+    height: 64px;
     justify-content: center;
     align-items: center;
     @media screen and (device: watch-round) {
       top: 16px;
-      height: 52px;
+      height: 68px;
     }
+  }
+  .hud-title-pill {
+    width: 272px;
+    height: 64px;
+    padding-left: 14px;
+    padding-right: 14px;
+    border-radius: 20px;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    opacity: 1;
+    @media screen and (device: watch-round) {
+      height: 68px;
+      border-radius: 22px;
+    }
+    :active {
+      opacity: 0.45;
+    }
+  }
+  .hud-time {
+    height: 22px;
+    font-size: 20px;
+    line-height: 22px;
+    text-align: center;
+    opacity: 0.76;
+  }
+  .hud-chapter {
+    width: 244px;
+    height: 30px;
+    margin-top: 2px;
+    font-size: 22px;
+    line-height: 30px;
+    text-align: center;
   }
   .hud-bottom {
     position: absolute;
     bottom: 12px;
     left: 0;
     width: 100%;
-    height: 48px;
+    height: 60px;
     justify-content: center;
     align-items: center;
     @media screen and (device: watch-round) {
       bottom: 16px;
-      height: 52px;
+      height: 64px;
     }
   }
   .hud-pill {
-    height: 48px;
+    height: 60px;
     min-width: 110px;
-    padding-left: 20px;
-    padding-right: 20px;
-    border-radius: 24px;
+    padding-left: 24px;
+    padding-right: 24px;
+    border-radius: 30px;
     justify-content: center;
     align-items: center;
     opacity: 1;
     @media screen and (device: watch-round) {
-      height: 52px;
-      border-radius: 26px;
+      height: 64px;
+      border-radius: 32px;
     }
     text {
-      font-size: 20px;
-      line-height: 48px;
+      font-size: 24px;
+      line-height: 60px;
       text-align: center;
       @media screen and (device: watch-round) {
-        line-height: 52px;
+        line-height: 64px;
       }
     }
     :active {
@@ -3072,7 +3134,41 @@
     }
   }
   .hud-bottom .hud-pill {
-    min-width: 172px;
+    min-width: 210px;
+  }
+  .hud-nav-button {
+    width: 60px;
+    height: 60px;
+    border-radius: 30px;
+    justify-content: center;
+    align-items: center;
+    opacity: 1;
+    @media screen and (device: watch-round) {
+      width: 64px;
+      height: 64px;
+      border-radius: 32px;
+    }
+    :active {
+      opacity: 0.45;
+    }
+  }
+  .hud-nav-left {
+    margin-right: 10px;
+  }
+  .hud-nav-right {
+    margin-left: 10px;
+  }
+  .hud-nav-arrow {
+    font-size: 42px;
+    line-height: 60px;
+    text-align: center;
+    @media screen and (device: watch-round) {
+      line-height: 64px;
+    }
+  }
+  .hud-nav-disabled,
+  .hud-nav-disabled:active {
+    opacity: 0.32;
   }
   .page-swiper {
     width: 100%;
