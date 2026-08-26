@@ -74,6 +74,50 @@ function httpError(status, details, route) {
   )
 }
 
+// 某些固件会把 HTTP 非 2xx 直接走进 fail 回调。尽量从 fail 的两个参数中
+// 还原 HTTP 状态，避免把“接口不存在”和“手机断连”混为一谈。
+function getFailHttpStatus(data, code) {
+  const values = [code, data]
+  if (data && typeof data === 'object') {
+    values.push(
+      data.status,
+      data.statusCode,
+      data.httpStatus,
+      data.httpCode,
+      data.code
+    )
+  }
+
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i]
+    const numberValue = Number(value)
+    if (numberValue >= 400 && numberValue <= 599) return numberValue
+
+    if (typeof value === 'string') {
+      const match = value.match(/(?:HTTP\/\d(?:\.\d)?\s+)?([45]\d\d)\b/i)
+      if (match) return Number(match[1])
+    }
+  }
+  return 0
+}
+
+function describeFetchFailure(data, code, status) {
+  let detail = ''
+  if (typeof data === 'string') {
+    detail = data
+  } else if (data && typeof data === 'object') {
+    try {
+      detail = JSON.stringify(data)
+    } catch (e) {
+      detail = '[object]'
+    }
+  } else if (data !== undefined && data !== null) {
+    detail = String(data)
+  }
+  if (detail.length > 240) detail = detail.slice(0, 240)
+  return `status=${status || 'unknown'}, code=${code || 'unknown'}, data=${detail || 'empty'}`
+}
+
 export function novelUrl(route, query) {
   if (!route || route[0] !== '/') {
     throw createError('INVALID_ROUTE', 'OrbitV 接口路径必须以 / 开头')
@@ -140,6 +184,19 @@ export function fetchNovel(route, options) {
           reject(httpError(status, response.data, route))
         },
         async fail(data, code) {
+          const status = getFailHttpStatus(data, code)
+          console.log(
+            `[OrbitV] ${route} failed: ${describeFetchFailure(
+              data,
+              code,
+              status
+            )}`
+          )
+          // 固件把 404 放进 fail 时不能再套成“网络错误”，否则 V3 无法回退到旧协议。
+          if (status >= 400 && status < 600) {
+            reject(httpError(status, data, route))
+            return
+          }
           if (remainingRetries > 0) {
             await wait(400)
             try {

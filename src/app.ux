@@ -15,7 +15,14 @@
   // eRPC 每段都会额外探测一次，16KB 可减少一半往返，同时保持小段落盘。
   const V3_CHUNK_BYTES = 16 * 1024
   const DOWNLOAD_TIMEOUT_MS = 60000
+  // 单次常亮会被系统限时回收；传输期间提前刷新，避免长书下载中断。
+  const TRANSFER_KEEP_SCREEN_ON_REFRESH_MS = 5 * 60 * 1000
+  const TRANSFER_KEEP_SCREEN_ON_RESTART_DELAY_MS = 1000
   let taskSequence = 0
+  let appIsForeground = true
+  let transferKeepScreenOnActive = false
+  let transferKeepScreenOnTimer = null
+  let transferKeepScreenOnRestartTimer = null
 
   // ====== 工具函数 ======
 
@@ -176,7 +183,7 @@
 
   // ====== 屏幕常亮控制 ======
 
-  function setScreenOn(on) {
+  function applyKeepScreenOn(on) {
     try {
       brightness.setKeepScreenOn({
         keepScreenOn: on,
@@ -185,6 +192,76 @@
       })
     } catch (e) {
       console.log(`[App] brightness error: ${e}`)
+    }
+  }
+
+  function hasRunningDownloadTask() {
+    for (const key in downloadTasks) {
+      if (downloadTasks[key].status === 'running') return true
+    }
+    return false
+  }
+
+  function clearTransferKeepScreenOnTimers() {
+    if (transferKeepScreenOnTimer !== null) {
+      clearTimeout(transferKeepScreenOnTimer)
+      transferKeepScreenOnTimer = null
+    }
+    if (transferKeepScreenOnRestartTimer !== null) {
+      clearTimeout(transferKeepScreenOnRestartTimer)
+      transferKeepScreenOnRestartTimer = null
+    }
+  }
+
+  function shouldKeepTransferScreenOn() {
+    return appIsForeground && hasRunningDownloadTask()
+  }
+
+  function scheduleTransferKeepScreenOnRefresh() {
+    if (!transferKeepScreenOnActive) return
+    transferKeepScreenOnTimer = setTimeout(() => {
+      transferKeepScreenOnTimer = null
+      if (!transferKeepScreenOnActive || !shouldKeepTransferScreenOn()) {
+        stopTransferKeepScreenOn()
+        return
+      }
+      // 释放旧的常亮资格后再申请一次，重置系统的单次时长。
+      applyKeepScreenOn(false)
+      transferKeepScreenOnRestartTimer = setTimeout(() => {
+        transferKeepScreenOnRestartTimer = null
+        if (!transferKeepScreenOnActive || !shouldKeepTransferScreenOn()) {
+          stopTransferKeepScreenOn()
+          return
+        }
+        applyKeepScreenOn(true)
+        scheduleTransferKeepScreenOnRefresh()
+      }, TRANSFER_KEEP_SCREEN_ON_RESTART_DELAY_MS)
+    }, TRANSFER_KEEP_SCREEN_ON_REFRESH_MS)
+  }
+
+  function startTransferKeepScreenOn() {
+    if (!shouldKeepTransferScreenOn()) return
+    if (transferKeepScreenOnActive) return
+    transferKeepScreenOnActive = true
+    applyKeepScreenOn(true)
+    scheduleTransferKeepScreenOnRefresh()
+  }
+
+  function stopTransferKeepScreenOn() {
+    const wasActive =
+      transferKeepScreenOnActive ||
+      transferKeepScreenOnTimer !== null ||
+      transferKeepScreenOnRestartTimer !== null
+    transferKeepScreenOnActive = false
+    clearTransferKeepScreenOnTimers()
+    if (wasActive) applyKeepScreenOn(false)
+  }
+
+  function setScreenOn(on) {
+    if (on) {
+      startTransferKeepScreenOn()
+    } else {
+      stopTransferKeepScreenOn()
     }
   }
 
@@ -1154,6 +1231,7 @@
     task.status = 'cancelled'
     abortTaskDownload(task)
     delete downloadTasks[bookId]
+    if (!hasRunningDownloadTask()) setScreenOn(false)
     console.log(`[App] Cleared task for book ${bookId}`)
   }
 
@@ -1176,7 +1254,21 @@
   // ====== 导出 ======
 
   export default {
-    onCreate() {},
+    onCreate() {
+      appIsForeground = true
+    },
+    onShow() {
+      appIsForeground = true
+      startTransferKeepScreenOn()
+    },
+    onHide() {
+      appIsForeground = false
+      stopTransferKeepScreenOn()
+    },
+    onDestroy() {
+      appIsForeground = false
+      stopTransferKeepScreenOn()
+    },
     start(book) {
       for (const key in downloadTasks) {
         if (downloadTasks[key].status === 'running') {
