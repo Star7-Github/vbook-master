@@ -89,6 +89,18 @@
       </scroll>
 
       <div
+        if="{{continuousMeasureText}}"
+        id="continuousMeasureHost"
+        class="continuous-measure-host">
+        <text
+          id="continuousMeasureText"
+          class="page-text"
+          style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
+          {{ continuousMeasureText }}
+        </text>
+      </div>
+
+      <div
         show="{{!isLoading && !pageMode && continuousScrollLocked}}"
         id="continuousInputShield"
         class="continuous-input-shield"
@@ -572,6 +584,7 @@
       continuousFirstText: '',
       continuousSecondText: '',
       continuousSegments: [],
+      continuousMeasureText: '',
       continuousChapterEnded: false,
       continuousScrollSlot: 0,
       continuousScrollLocked: false,
@@ -780,6 +793,8 @@
       this._continuousTransitioning = false
       this._continuousUnlockTimer = null
       this._continuousAnchorTimer = null
+      this._continuousMeasureTimer = null
+      this._continuousMeasureToken = 0
       this._continuousLayoutReleaseTimer = null
       this._continuousLayoutReleaseFallbackTimer = null
       this._continuousShieldTouching = false
@@ -1810,7 +1825,7 @@
         this.getContinuousLayoutScale()
       const el = this.$element && this.$element(id)
       if (!el || !el.getBoundingClientRect) {
-        callback(fallback)
+        callback(fallback, null)
         return
       }
       el.getBoundingClientRect({
@@ -1820,15 +1835,97 @@
           callback(
             layoutHeight > 0
               ? this.toReaderRuntimePx(layoutHeight)
-              : fallback
+              : fallback,
+            rect || null
           )
         },
-        fail: () => callback(fallback),
+        fail: () => callback(fallback, null),
       })
     },
+    getContinuousContentStartLayoutPx() {
+      // page-body 的 8px 顶部内边距，加上模板中的圆/方屏顶部安全区。
+      return this.isRoundScreen ? 64 : 16
+    },
+    clearContinuousMeasure() {
+      this._continuousMeasureToken =
+        Math.max(0, Number(this._continuousMeasureToken) || 0) + 1
+      if (this._continuousMeasureTimer) {
+        clearTimeout(this._continuousMeasureTimer)
+        this._continuousMeasureTimer = null
+      }
+      this.continuousMeasureText = ''
+    },
+    measureContinuousSegmentBeforeInsert(segment, callback) {
+      this.clearContinuousMeasure()
+      const loadId = this._chapterLoadId
+      const token = this._continuousMeasureToken
+      const text = segment && segment.text ? segment.text : ''
+      const fallback =
+        this.estimateTextHeight(text) * this.getContinuousLayoutScale()
+      this.continuousMeasureText = text
+
+      const finish = (height, reason) => {
+        if (
+          token !== this._continuousMeasureToken ||
+          this._chapterLoadId !== loadId ||
+          !this._readerActive ||
+          this.pageMode
+        ) {
+          return
+        }
+        const measured = Math.max(0, normalizeNumber(height, fallback))
+        this._continuousMeasureTimer = null
+        this.continuousMeasureText = ''
+        this.traceContinuousPrevious('premeasured', {
+          height: measured,
+          reason: reason,
+        })
+        if (callback) callback(measured)
+      }
+
+      // 方表的文字回流可能接近一秒。先让透明测量层完成排版，
+      // 当前正文保持不变；拿到最终高度后才替换可见窗口。
+      this._continuousMeasureTimer = setTimeout(() => {
+        this._continuousMeasureTimer = null
+        if (
+          token !== this._continuousMeasureToken ||
+          this._chapterLoadId !== loadId ||
+          !this._readerActive ||
+          this.pageMode
+        ) {
+          return
+        }
+        // 部分方表固件不能查询屏幕外 Text 的尺寸；容器留在页面坐标内，
+        // 并读取已完成文字回流的容器高度。
+        const el = this.$element && this.$element('continuousMeasureHost')
+        if (!el || !el.getBoundingClientRect) {
+          finish(fallback, 'no-api')
+          return
+        }
+        el.getBoundingClientRect({
+          success: (rect) => {
+            const layoutHeight = Math.max(
+              0,
+              normalizeNumber(rect && rect.height, 0)
+            )
+            finish(
+              layoutHeight > 0
+                ? this.toReaderRuntimePx(layoutHeight)
+                : fallback,
+              layoutHeight > 0 ? 'layout' : 'empty'
+            )
+          },
+          fail: () => finish(fallback, 'measure-fail'),
+        })
+      }, 900)
+    },
     getContinuousLayoutScale() {
-      const width = Math.max(1, normalizeNumber(this.devWindowWidth, 466))
-      return Math.max(0.5, Math.min(1.5, width / 466))
+      const designWidth = 466
+      const width = Math.max(
+        1,
+        normalizeNumber(this.devWindowWidth, designWidth)
+      )
+      return Math.max(0.5, Math.min(1.5, width / designWidth))
     },
     toReaderLayoutPx(runtimePx) {
       const value = Math.max(0, normalizeNumber(runtimePx, 0))
@@ -1850,6 +1947,7 @@
     },
     clearContinuousScrollLock() {
       this.clearContinuousLayoutReleaseWait()
+      this.clearContinuousMeasure()
       if (this._continuousUnlockTimer) {
         clearTimeout(this._continuousUnlockTimer)
         this._continuousUnlockTimer = null
@@ -1992,9 +2090,8 @@
           }
 
           if (hasAnchor) {
-            // scroll-y=false 只能阻止当前位移，部分固件仍会保留手势惯性。
-            // 在输入安静后重新写一次同一锚点，再保持一帧保护时间，
-            // 让加载期间积压的位移失效，而不是在解锁瞬间补滚。
+            // 正文排版完成后只恢复一次锚点。加载期间残留的手势不参与
+            // 新内容滚动，圆表和方表保持同一套换段流程。
             this.forceScrollTo(stableAnchor)
             this._lastScrollY = stableAnchor
             this._autoScrollTop = stableAnchor
@@ -2115,13 +2212,26 @@
         return
       }
       const loadId = this._chapterLoadId
-      const anchorScrollY = Math.max(
+      const reportedScrollY = Math.max(
         0,
         normalizeNumber(this._lastScrollY, 0)
       )
-      this.getContinuousSegmentHeight(this.getCurrentContinuousFirstId(), first.text, (height) => {
+      this.getContinuousSegmentHeight(this.getCurrentContinuousFirstId(), first.text, (height, rect) => {
         if (this._chapterLoadId !== loadId || this.pageMode) return
         const removedHeight = Math.max(0, normalizeNumber(height, 0))
+        const hasFirstTop = !!rect && isFinite(Number(rect.top))
+        const firstTop = hasFirstTop ? Number(rect.top) : 0
+        // 锁定前已经进入原生队列的惯性位移，在方表上可能晚于最后一次
+        // scroll 回调。用当前第一段相对视窗的位置反推真实滚动距离，
+        // 避免继续使用已经落后的 reportedScrollY。
+        const measuredScrollY = hasFirstTop
+          ? this.toReaderRuntimePx(
+              Math.max(
+                0,
+                this.getContinuousContentStartLayoutPx() - firstTop
+              )
+            )
+          : reportedScrollY
         const removedSegments = this._continuousRemovedSegments || []
         removedSegments.push({
           start: first.start,
@@ -2137,9 +2247,12 @@
         const nextWindow = segments.slice(1)
         nextWindow.push(segment)
         this.setContinuousSegments(nextWindow)
-        // 固定三段窗口不再累积顶部空白。移除第一段后，把滚动坐标
-        // 同步减去它的实测高度，当前可见的 keyed 正文节点保持原位。
-        const target = Math.max(0, anchorScrollY - removedHeight)
+        // 恢复 08c8124 中方表下滚稳定时的顺序：先替换 keyed 三段窗口，
+        // 再从最后一个滚动回调坐标中扣除被移除段的实测高度。
+        const target = Math.max(0, measuredScrollY - removedHeight)
+        console.log(
+          `[ReaderNext] anchor reported=${reportedScrollY} measured=${measuredScrollY} difference=${measuredScrollY - reportedScrollY} firstTop=${hasFirstTop ? firstTop : -1} removed=${removedHeight} target=${target}`
+        )
         this.setScrollTopFromReaderPx(target)
         this._lastScrollY = target
         this._autoScrollTop = target
@@ -2150,12 +2263,15 @@
           !!nextLast && nextLast.end >= this._continuousFileSize
         this.currentPageText = nextFirst ? nextFirst.text : ''
         this.currentPageIndex = Math.floor(
-          Math.max(0, Number(nextFirst && nextFirst.start) || 0) / PAGE_BYTES
+          Math.max(0, Number(nextFirst && nextFirst.start) || 0) /
+            PAGE_BYTES
         )
         this._pageAtBottom = false
         this._continuousEdgeIgnoreUntil = Date.now() + 280
         this._continuousTransitioning = false
-        this.releaseContinuousScrollLockAfterLayout(loadId, 'next', target)
+        // keyed 窗口替换时已经写入过一次目标位置。方表排版结束后
+        // 不再强制写第二次，否则会和原生节点重排叠加，产生先上后下的偏移。
+        this.releaseContinuousScrollLockAfterLayout(loadId, 'next')
         this.saveProgressThrottled()
       })
     },
@@ -2266,99 +2382,56 @@
     finalizeContinuousPreviousAnchor(
       segment,
       anchorScrollY,
-      restoredHistoryHeight,
+      knownInsertedHeight,
       loadId
     ) {
-      const historyHeight = Math.max(
+      const measuredInsertedHeight = Math.max(
         0,
-        normalizeNumber(restoredHistoryHeight, 0)
+        normalizeNumber(knownInsertedHeight, 0)
       )
       const anchor = Math.max(0, normalizeNumber(anchorScrollY, 0))
-      const estimatedInsertedHeight =
+      const fallbackInsertedHeight =
         this.estimateTextHeight(segment && segment.text ? segment.text : '') *
         this.getContinuousLayoutScale()
-      const insertedHeight = historyHeight > 0
-        ? historyHeight
-        : estimatedInsertedHeight
-      const initialTarget = Math.max(0, anchor + insertedHeight)
+      const insertedHeight = measuredInsertedHeight > 0
+        ? measuredInsertedHeight
+        : fallbackInsertedHeight
+      const target = Math.max(0, anchor + insertedHeight)
 
-      // 顶部不再保留可滚入的空白占位。插入上一篇后，滚动坐标增加
-      // 该段高度，原来可见的 keyed 正文节点仍停在屏幕同一位置。
+      // 新段先在屏幕外完成排版，插入可见窗口时直接使用真实高度恢复锚点。
+      // 因此这里只设置一次位置，不再在用户看到正文后进行二次校正。
       this.traceContinuousPrevious('anchor-restore', {
         anchor: anchor,
-        historyHeight: historyHeight,
-        estimatedInsertedHeight: estimatedInsertedHeight,
-        target: initialTarget,
-        exactHistory: historyHeight > 0,
+        measuredInsertedHeight: measuredInsertedHeight,
+        fallbackInsertedHeight: fallbackInsertedHeight,
+        target: target,
+        exactHeight: measuredInsertedHeight > 0,
       })
-      this.setScrollTopFromReaderPx(initialTarget)
-      this._lastScrollY = initialTarget
-      this._autoScrollTop = initialTarget
-      this._continuousLockAnchor = initialTarget
-
-      if (this._continuousAnchorTimer) {
-        clearTimeout(this._continuousAnchorTimer)
+      if (
+        this._chapterLoadId !== loadId ||
+        !this._readerActive ||
+        this.pageMode
+      ) {
+        return
       }
-      const finishAtTarget = (target) => {
-        if (
-          this._chapterLoadId !== loadId ||
-          !this._readerActive ||
-          this.pageMode
-        ) {
-          return
-        }
-        const finalTarget = Math.max(0, normalizeNumber(target, initialTarget))
-        this.setScrollTopFromReaderPx(finalTarget)
-        this._lastScrollY = finalTarget
-        this._autoScrollTop = finalTarget
-        this._continuousLockAnchor = finalTarget
-        this._continuousPrevScrollLog = {
-          loadId: loadId,
-          target: finalTarget,
-        }
-        this._continuousLastScrollDirection = 0
-        this._pageAtBottom = false
-        this._continuousEdgeIgnoreUntil = Date.now() + 300
-        this._continuousTransitioning = false
-        this.releaseContinuousScrollLockAfterLayout(
-          loadId,
-          'previous',
-          finalTarget
-        )
-        this.saveProgressThrottled()
+      this.setScrollTopFromReaderPx(target)
+      this._lastScrollY = target
+      this._autoScrollTop = target
+      this._continuousLockAnchor = target
+      this._continuousPrevScrollLog = {
+        loadId: loadId,
+        target: target,
       }
-      this._continuousAnchorTimer = setTimeout(() => {
-        this._continuousAnchorTimer = null
-        if (
-          this._chapterLoadId !== loadId ||
-          !this._readerActive ||
-          this.pageMode
-        ) {
-          return
-        }
-        if (historyHeight > 0) {
-          finishAtTarget(initialTarget)
-          return
-        }
-        // 从历史进度直接进入中间片段时，内存里还没有上一段的实测
-        // 高度。等新节点出现后测一次，避免估算误差造成首次上滚跳行。
-        this.getContinuousSegmentHeight(
-          this.getCurrentContinuousFirstId(),
-          segment && segment.text ? segment.text : '',
-          (measuredHeight) => {
-            const exactTarget = Math.max(
-              0,
-              anchor + Math.max(0, normalizeNumber(measuredHeight, insertedHeight))
-            )
-            this.traceContinuousPrevious('anchor-measured', {
-              anchor: anchor,
-              height: measuredHeight,
-              target: exactTarget,
-            })
-            finishAtTarget(exactTarget)
-          }
-        )
-      }, 40)
+      this._continuousLastScrollDirection = 0
+      this._pageAtBottom = false
+      this._continuousEdgeIgnoreUntil = Date.now() + 300
+      this._continuousTransitioning = false
+      this.releaseContinuousScrollLockAfterLayout(
+        loadId,
+        'previous',
+        target
+      )
+      this.saveProgressThrottled()
     },
     applyContinuousRestoredPrevious(segment, removed) {
       const segments = this.getContinuousSegments()
@@ -2426,25 +2499,49 @@
         0,
         normalizeNumber(this._lastScrollY, 0)
       )
-      const droppedLast = segments.length >= 3
-        ? segments[segments.length - 1]
-        : null
-      if (droppedLast) this._continuousPreparedNext = droppedLast
-      this._continuousPreparedPrev = null
-      this.clearContinuousRemovedPreviousCache()
-      const kept = segments.slice(0, 2)
-      this.setContinuousSegments([segment].concat(kept))
-      const restoredLast = this.getContinuousLastSegment()
-      this.continuousChapterEnded =
-        !!restoredLast && restoredLast.end >= this._continuousFileSize
-      this.currentPageText = segment.text
-      this.currentPageIndex = Math.floor(segment.start / PAGE_BYTES)
-      this.finalizeContinuousPreviousAnchor(
-        segment,
-        anchorScrollY,
-        0,
-        loadId
-      )
+      const firstStart = Math.max(0, Number(first.start) || 0)
+
+      // 未出现过的上一篇没有可靠的历史高度。保持当前可见窗口不变，
+      // 先在屏幕外完成文字排版；取得真实高度后再一次性替换窗口。
+      this.measureContinuousSegmentBeforeInsert(segment, (measuredHeight) => {
+        if (
+          this._chapterLoadId !== loadId ||
+          !this._readerActive ||
+          this.pageMode ||
+          !this.continuousScrollLocked
+        ) {
+          return
+        }
+        const currentSegments = this.getContinuousSegments()
+        const currentFirst = currentSegments[0]
+        if (
+          !currentFirst ||
+          Math.max(0, Number(currentFirst.start) || 0) !== firstStart
+        ) {
+          this._continuousTransitioning = false
+          this.releaseContinuousScrollLock(loadId, 0)
+          return
+        }
+        const droppedLast = currentSegments.length >= 3
+          ? currentSegments[currentSegments.length - 1]
+          : null
+        if (droppedLast) this._continuousPreparedNext = droppedLast
+        this._continuousPreparedPrev = null
+        this.clearContinuousRemovedPreviousCache()
+        const kept = currentSegments.slice(0, 2)
+        this.setContinuousSegments([segment].concat(kept))
+        const restoredLast = this.getContinuousLastSegment()
+        this.continuousChapterEnded =
+          !!restoredLast && restoredLast.end >= this._continuousFileSize
+        this.currentPageText = segment.text
+        this.currentPageIndex = Math.floor(segment.start / PAGE_BYTES)
+        this.finalizeContinuousPreviousAnchor(
+          segment,
+          anchorScrollY,
+          measuredHeight,
+          loadId
+        )
+      })
     },
     advanceContinuousWindow() {
       if (this.pageMode || this._continuousTransitioning) return
@@ -2521,11 +2618,7 @@
       })
     },
     handleContinuousScroll(evt) {
-      if (this.continuousScrollLocked) {
-        // 锁定前已经进入固件队列的残余滚动直接丢弃。不要在每个回调
-        // 中写 scroll-top，否则实机会在两个位置之间反复刷新而闪烁。
-        return
-      }
+      if (this.continuousScrollLocked) return
       const y = Math.max(0, normalizeNumber(evt && evt.scrollY, 0))
       const previousScrollLog = this._continuousPrevScrollLog
       if (
@@ -2561,10 +2654,6 @@
 
       const viewport = this.estimateViewportHeight()
       const first = this._continuousFirst
-      const removedSegments = this._continuousRemovedSegments || []
-      const removed = removedSegments[removedSegments.length - 1]
-      // 上一段仍提前两屏预读，但窗口替换只在真实 scrollY=0 边界
-      // 发生，和下滚触底完全对称。原生边界会先吃掉当前手势惯性。
       const previousSwapDistance = 2
       const explicitManualUp =
         this._continuousLastScrollDirection < 0 && !!this._readerTouching
@@ -2579,13 +2668,7 @@
         first.start > 0 &&
         (!edgeCooling || explicitManualUp)
       ) {
-        if (
-          y <= viewport * 2 &&
-          removed &&
-          removed.end === first.start
-        ) {
-          this.prepareContinuousRestoredPrevious(removed)
-        } else if (y <= viewport * 2) {
+        if (y <= viewport * 2) {
           this.prepareContinuousPrevious()
         }
 
@@ -2664,6 +2747,19 @@
       ) {
         return
       }
+      const staleScrollY = Math.max(
+        0,
+        normalizeNumber(this._lastScrollY, 0)
+      )
+      this.traceContinuousPrevious('native-top', {
+        staleScrollY: staleScrollY,
+      })
+      // scrolltop 触发时原生视图已经位于真实顶部。最后一次普通 scroll
+      // 回调可能滞后，不能继续拿旧值作为插入上一篇的锚点。
+      this._lastScrollY = 0
+      this._autoScrollTop = 0
+      this._continuousLastScrollDirection = -1
+      this._pageAtBottom = false
       this.retreatContinuousWindow()
     },
     handleContinuousTouchStart() {
@@ -3402,9 +3498,11 @@
       el.getBoundingClientRect({
         success: (rect) => {
           const measured = Math.max(0, normalizeNumber(rect && rect.height, 0))
-          const viewport = measured || fallback
-          if (!this.pageMode && measured > 0) {
-            this._scrollViewportHeight = measured
+          const viewport = measured > 0
+            ? this.toReaderRuntimePx(measured)
+            : fallback
+          if (!this.pageMode && viewport > 0) {
+            this._scrollViewportHeight = viewport
           }
           updateContentHeight(viewport)
         },
@@ -4289,6 +4387,19 @@
     width: 100%;
     flex-direction: column;
     align-items: center;
+    flex-shrink: 0;
+  }
+  .continuous-measure-host {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    opacity: 0;
+  }
+  .continuous-spacer {
+    width: 100%;
     flex-shrink: 0;
   }
   .continuous-next-chapter {
