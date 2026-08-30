@@ -60,6 +60,23 @@
       </div>
     </list-item>
 
+    <list-item type="li" class="itemWrapper">
+      <div class="setting-item-column">
+        <div class="speed-head">
+          <text class="label">屏幕亮度</text>
+          <text class="value value-wide">{{ getBrightnessPercent() }}%</text>
+        </div>
+        <slider
+          class="speed-slider"
+          min="5"
+          max="255"
+          value="{{ screenBrightness }}"
+          selected-color="#3399ff"
+          block-color="#ffffff"
+          @change="changeScreenBrightness"></slider>
+      </div>
+    </list-item>
+
     <list-item if="{{!pageMode}}" type="li" class="itemWrapper">
       <div class="setting-item-column">
         <div class="speed-head">
@@ -144,6 +161,24 @@
             onclick="selectTheme('green')">
             <text class="icon dark-icon" if="{{theme === 'green'}}">✓</text>
           </div>
+          <div
+            class="color-circle"
+            style="background-color: #F5F1E4; border: {{theme === 'paper' ? '2px solid #3399ff' : '1px solid #ccc'}};"
+            onclick="selectTheme('paper')">
+            <text class="icon dark-icon" if="{{theme === 'paper'}}">✓</text>
+          </div>
+          <div
+            class="color-circle"
+            style="background-color: #F4ECEC; border: {{theme === 'rose' ? '2px solid #3399ff' : '1px solid #ccc'}};"
+            onclick="selectTheme('rose')">
+            <text class="icon dark-icon" if="{{theme === 'rose'}}">✓</text>
+          </div>
+          <div
+            class="color-circle"
+            style="background-color: #9C8AA4; border: {{theme === 'lavender' ? '2px solid #3399ff' : '1px solid #ccc'}};"
+            onclick="selectTheme('lavender')">
+            <text class="icon dark-icon" if="{{theme === 'lavender'}}">✓</text>
+          </div>
         </div>
       </div>
     </list-item>
@@ -162,6 +197,7 @@
   import storage from '@blueos.storage.storage'
   import router from '@system.router'
   import app from '@blueos.app.context'
+  import brightness from '@blueos.hardware.display.brightness'
 
   export default {
     data: {
@@ -171,19 +207,42 @@
       autoMode: false,
       pageMode: false,
       keepScreenOn: false,
+      screenBrightness: 128,
       autoScrollSpeed: 8,
       version: undefined,
     },
     onInit() {
+      this._brightnessSetTimer = null
+      this._pendingBrightness = null
+      this._lastAppliedBrightness = null
       this.loadSettings()
+      this.loadScreenBrightness()
       this.version = `${app.getInfo().name} v${app.getInfo().versionName}(${app.getInfo().versionCode})`
+    },
+    onDestroy() {
+      if (this._brightnessSetTimer) {
+        clearTimeout(this._brightnessSetTimer)
+        this._brightnessSetTimer = null
+      }
+      if (
+        this._pendingBrightness != null &&
+        this._pendingBrightness !== this._lastAppliedBrightness
+      ) {
+        brightness.setValue({ value: this._pendingBrightness })
+      }
     },
     getPreviewBgColor() {
       if (this.theme === 'light') return '#ffffff'
       if (this.theme === 'green') return '#cceebb'
+      if (this.theme === 'paper') return '#F5F1E4'
+      if (this.theme === 'rose') return '#F4ECEC'
+      if (this.theme === 'lavender') return '#9C8AA4'
       return '#000000'
     },
     getPreviewTextColor() {
+      if (this.theme === 'paper') return '#3A3A38'
+      if (this.theme === 'rose') return '#2C2424'
+      if (this.theme === 'lavender') return '#222429'
       if (this.theme === 'light' || this.theme === 'green') return '#000000'
       return '#ffffff'
     },
@@ -192,6 +251,40 @@
       if (next < 2) next = 2
       if (next > 60) next = 60
       return next
+    },
+    normalizeBrightness(value, fallback) {
+      const parsed = Number(value)
+      let next = isFinite(parsed) ? Math.round(parsed) : fallback
+      if (next < 5) next = 5
+      if (next > 255) next = 255
+      return next
+    },
+    getBrightnessPercent() {
+      return Math.round((this.screenBrightness / 255) * 100)
+    },
+    loadScreenBrightness() {
+      try {
+        const current = brightness.getValueSync()
+        if (current != null) {
+          this.screenBrightness = this.normalizeBrightness(current, 128)
+          this._pendingBrightness = this.screenBrightness
+          this._lastAppliedBrightness = this.screenBrightness
+          return
+        }
+      } catch (e) {}
+      brightness.getValue({
+        success: (data) => {
+          this.screenBrightness = this.normalizeBrightness(
+            data && data.value,
+            128
+          )
+          this._pendingBrightness = this.screenBrightness
+          this._lastAppliedBrightness = this.screenBrightness
+        },
+        fail: (data, code) => {
+          console.error('Brightness get failed', code)
+        },
+      })
     },
     loadSettings() {
       storage.get({
@@ -255,6 +348,38 @@
     changeKeepScreenOn(evt) {
       this.keepScreenOn = !!(evt && evt.checked)
       this.saveSettings()
+    },
+    changeScreenBrightness(evt) {
+      if (evt && evt.isFromUser === false) return
+      const next = this.normalizeBrightness(
+        evt && evt.progress,
+        this.screenBrightness
+      )
+      this.screenBrightness = next
+      this._pendingBrightness = next
+      this.applyPendingBrightness()
+    },
+    applyPendingBrightness() {
+      if (
+        this._brightnessSetTimer ||
+        this._pendingBrightness == null ||
+        this._pendingBrightness === this._lastAppliedBrightness
+      ) {
+        return
+      }
+      const value = this._pendingBrightness
+      this._lastAppliedBrightness = value
+      brightness.setValue({
+        value,
+        fail: (data, code) => {
+          console.error('Brightness set failed', code)
+          this.loadScreenBrightness()
+        },
+      })
+      this._brightnessSetTimer = setTimeout(() => {
+        this._brightnessSetTimer = null
+        this.applyPendingBrightness()
+      }, 60)
     },
     changeAutoScrollSpeed(evt) {
       this.autoScrollSpeed = this.normalizeSpeed(evt && evt.progress, 8)
@@ -400,15 +525,15 @@
     width: 100%;
   }
   .color-circle {
-    width: 60px;
-    height: 60px;
-    border-radius: 30px;
-    margin: 0 15px;
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    margin: 0 3px;
     justify-content: center;
     align-items: center;
   }
   .icon {
-    font-size: 30px;
+    font-size: 26px;
     color: #fff;
     font-weight: bold;
   }

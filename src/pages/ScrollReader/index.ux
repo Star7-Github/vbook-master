@@ -27,7 +27,11 @@
         @click="toggleReaderHud"
         style="background-color: {{readerStyle.bgColor}}">
         <div class="page-body">
-          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 24}}px"></div>
+          <div
+            if="{{continuousSpacerHeight > 0}}"
+            class="continuous-spacer"
+            style="height: {{continuousSpacerHeight}}px"></div>
           <div
             for="{{continuousSegments}}"
             tid="segmentKey"
@@ -67,7 +71,11 @@
         @click="toggleReaderHud"
         style="background-color: {{readerStyle.bgColor}}">
         <div class="page-body">
-          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
+          <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 24}}px"></div>
+          <div
+            if="{{continuousSpacerHeight > 0}}"
+            class="continuous-spacer"
+            style="height: {{continuousSpacerHeight}}px"></div>
           <div
             for="{{continuousSegments}}"
             tid="segmentKey"
@@ -136,7 +144,7 @@
             @click="toggleReaderHud"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body">
-              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 24}}px"></div>
               <text
                 class="page-text"
                 style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
@@ -165,7 +173,7 @@
             @click="toggleReaderHud"
             style="background-color: {{readerStyle.bgColor}}">
             <div class="page-body">
-              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 8}}px"></div>
+              <div class="tail-pad" style="width: 100%; height: {{$device.deviceType == 'watch-round' ? 56 : 24}}px"></div>
               <text
                 class="page-text"
                 style="font-size: {{readerStyle.fontSize}}px; line-height: {{readerStyle.lineHeight}}px; color: {{readerStyle.textColor}}">
@@ -194,7 +202,10 @@
           style="background-color: {{readerStyle.cardBgColor}}"
           @click="toggleReaderHud">
           <text class="hud-time" style="color: {{readerStyle.textColor}}">{{ currentTime }}</text>
-          <marquee class="hud-chapter" style="color: {{readerStyle.textColor}}">{{ title }}</marquee>
+          <marquee
+            class="hud-chapter"
+            double-ended-shadow="false"
+            style="color: {{readerStyle.textColor}}">{{ title }}</marquee>
         </div>
       </div>
       <div
@@ -279,7 +290,9 @@
               ontouchend="catalogBack"></vw-icon>
           </div>
           <div class="cat-title-wrap">
-            <marquee class="cat-title">{{ catalogRangeTitle }}</marquee>
+            <marquee
+              class="cat-title"
+              double-ended-shadow="false">{{ catalogRangeTitle }}</marquee>
           </div>
           <div class="cat-head-action" @click="catalogInput">
             <div class="cat-jump-button">
@@ -288,7 +301,10 @@
           </div>
         </div>
         <list
+          id="catalogRangeList"
           class="cat-list"
+          touch-focusable="true"
+          rotation-sensitivity="2"
           scrollbar="{{!isRoundScreen}}"
           if="{{catalogShowRanges}}">
           <list-item
@@ -300,7 +316,10 @@
           </list-item>
         </list>
         <list
+          id="catalogChapterList"
           class="cat-list"
+          touch-focusable="true"
+          rotation-sensitivity="2"
           scrollbar="{{!isRoundScreen}}"
           if="{{!catalogShowRanges}}">
           <list-item
@@ -309,6 +328,7 @@
             for="{{catalogChapters}}"
             onclick="catalogSelectChapter($item.index)">
             <marquee
+              double-ended-shadow="false"
               class="cat-chap {{ $item.index === currentChapter ? 'cat-chap-active' : '' }}">{{ $item.title }}</marquee>
           </list-item>
         </list>
@@ -331,9 +351,11 @@
   const PAGE_EXTRA_BYTES = 12
   const PRELOAD_PAGES = 4
   const PRELOAD_IMMEDIATE_PAGES = 2
-  const CONTINUOUS_SEGMENT_BYTES = 768
-  const CONTINUOUS_SEGMENT_TRAILING_BYTES = 384
-  const CONTINUOUS_SEGMENT_BACKTRACK_BYTES = 256
+  const CONTINUOUS_SEGMENT_BYTES = 1280
+  const CONTINUOUS_SEGMENT_TRAILING_BYTES = 640
+  const CONTINUOUS_SEGMENT_BACKTRACK_BYTES = 320
+  // 正文只保留三片窗口，当前位置前后各留出一片接续空间。
+  const CONTINUOUS_WINDOW_SEGMENTS = 3
   // scroll-top 没有原生平滑过渡，使用约 30fps 的小数步进模拟连续滚动。
   const AUTO_TICK_MS = 32
   // 高频滚动时只合并处理阅读逻辑，绝不反向改写用户已经滚到的位置。
@@ -572,6 +594,7 @@
       continuousFirstText: '',
       continuousSecondText: '',
       continuousSegments: [],
+      continuousSpacerHeight: 0,
       continuousChapterEnded: false,
       continuousScrollSlot: 0,
       continuousScrollLocked: false,
@@ -711,6 +734,7 @@
       this.clearContinuousScrollLock()
       this.clearForceScrollTimer()
       this.clearBodyResetTimer()
+      this.clearCatalogFocusTimer()
       this.hideTurnSpinnerNow()
       this.stopClock()
       this.releaseKeepScreenOn()
@@ -726,6 +750,7 @@
       this.clearContinuousScrollLock()
       this.clearForceScrollTimer()
       this.clearBodyResetTimer()
+      this.clearCatalogFocusTimer()
       this.hideTurnSpinnerNow()
       this.stopClock()
       this.releaseKeepScreenOn()
@@ -748,6 +773,7 @@
       if (this._scrollMetricTimer) clearTimeout(this._scrollMetricTimer)
       if (this._bodyResetTimer) clearTimeout(this._bodyResetTimer)
       if (this._focusScrollTimer) clearTimeout(this._focusScrollTimer)
+      if (this._catalogFocusTimer) clearTimeout(this._catalogFocusTimer)
       if (this._deferPrefetchTimer) clearTimeout(this._deferPrefetchTimer)
       if (this._turnSpinnerHideTimer) clearTimeout(this._turnSpinnerHideTimer)
       if (this._startupDeferredTimer) clearTimeout(this._startupDeferredTimer)
@@ -772,6 +798,7 @@
       this._continuousRemovedPrevWaiters = []
       this._continuousReachedStartByte = null
       this._continuousRemovedSegments = []
+      this._continuousSpacerScrollHeight = 0
       this._continuousBusy = false
       this._continuousBusyType = ''
       this._continuousNextWaiters = []
@@ -788,6 +815,7 @@
       this._continuousPrevScrollLog = null
       this._continuousHasUserScrolled = false
       this._continuousEdgeIgnoreUntil = 0
+      this._continuousDiscardScrollUntil = 0
       this._continuousLastScrollDirection = 0
       this._continuousBottomScrollY = 0
       this._continuousLastScrollProcessAt = 0
@@ -822,6 +850,7 @@
       this._swiperResetting = false
       this._ignoreSwipeChangeUntil = 0
       this._focusScrollTimer = null
+      this._catalogFocusTimer = null
       this._deferPrefetchTimer = null
       this._turnSpinnerHideTimer = null
       this._startupDeferredTimer = null
@@ -890,7 +919,11 @@
     setContinuousSegments(segments) {
       const source = segments || []
       const next = []
-      for (let i = 0; i < source.length && next.length < 3; i++) {
+      for (
+        let i = 0;
+        i < source.length && next.length < CONTINUOUS_WINDOW_SEGMENTS;
+        i++
+      ) {
         const segment = this.decorateContinuousSegment(source[i])
         if (segment) next.push(segment)
       }
@@ -914,7 +947,7 @@
       }
       const run = () => {
         this._focusScrollTimer = null
-        if (!this._readerActive || this.isLoading) return
+        if (!this._readerActive || this.isLoading || this.catalogOpen) return
         const el = this.$element && this.$element(this.getCurrentScrollId())
         if (el && el.requestFocus) {
           try {
@@ -927,6 +960,44 @@
       } else {
         run()
       }
+    },
+    clearCatalogFocusTimer() {
+      if (this._catalogFocusTimer) {
+        clearTimeout(this._catalogFocusTimer)
+        this._catalogFocusTimer = null
+      }
+    },
+    focusCatalogList(delay) {
+      this.clearCatalogFocusTimer()
+      if (this._focusScrollTimer) {
+        clearTimeout(this._focusScrollTimer)
+        this._focusScrollTimer = null
+      }
+      const focus = (retry) => {
+        this._catalogFocusTimer = null
+        if (!this._readerActive || !this.catalogOpen) return
+        const id = this.catalogShowRanges
+          ? 'catalogRangeList'
+          : 'catalogChapterList'
+        const el = this.$element && this.$element(id)
+        if (el && el.requestFocus) {
+          try {
+            el.requestFocus(true)
+          } catch (e) {}
+        }
+        // 抽屉有入场动画。requestFocus 在布局未完成时可能静默无效，
+        // 因此动画前后都重复请求，不能以“不抛异常”当作已经获焦。
+        if (retry < 4) {
+          this._catalogFocusTimer = setTimeout(
+            () => focus(retry + 1),
+            140
+          )
+        }
+      }
+      this._catalogFocusTimer = setTimeout(
+        () => focus(0),
+        Math.max(0, Number(delay) || 0)
+      )
     },
     loadDeviceInfo() {
       try {
@@ -1010,6 +1081,21 @@
                 this.readerStyle.textColor = '#000000'
                 this.readerStyle.dimColor = '#557744'
                 this.readerStyle.cardBgColor = '#aacc99'
+              } else if (theme === 'paper') {
+                this.readerStyle.bgColor = '#F5F1E4'
+                this.readerStyle.textColor = '#3A3A38'
+                this.readerStyle.dimColor = '#77746D'
+                this.readerStyle.cardBgColor = '#E3DCCC'
+              } else if (theme === 'rose') {
+                this.readerStyle.bgColor = '#F4ECEC'
+                this.readerStyle.textColor = '#2C2424'
+                this.readerStyle.dimColor = '#746868'
+                this.readerStyle.cardBgColor = '#E4D8D8'
+              } else if (theme === 'lavender') {
+                this.readerStyle.bgColor = '#9C8AA4'
+                this.readerStyle.textColor = '#222429'
+                this.readerStyle.dimColor = '#222429'
+                this.readerStyle.cardBgColor = '#B5A7BB'
               } else {
                 this.readerStyle.bgColor = '#000000'
                 this.readerStyle.textColor = '#ffffff'
@@ -1323,6 +1409,7 @@
       this.continuousFirstText = ''
       this.continuousSecondText = ''
       this.continuousSegments = []
+      this.continuousSpacerHeight = 0
       this.continuousChapterEnded = false
       this._continuousSegments = []
       this._continuousFirst = null
@@ -1333,6 +1420,7 @@
       this.clearContinuousRemovedPreviousCache()
       this._continuousReachedStartByte = null
       this._continuousRemovedSegments = []
+      this._continuousSpacerScrollHeight = 0
       this._continuousBusy = false
       this._continuousBusyType = ''
       this._continuousNextWaiters = []
@@ -1341,6 +1429,7 @@
       this._continuousPrevScrollLog = null
       this._continuousHasUserScrolled = false
       this._continuousEdgeIgnoreUntil = 0
+      this._continuousDiscardScrollUntil = 0
       this._continuousLastScrollDirection = 0
       this._continuousBottomScrollY = 0
       this._continuousLastScrollProcessAt = 0
@@ -1593,7 +1682,7 @@
         this.refreshScrollMetricsSoon()
       }, target > 0 ? 80 : 20)
       if (
-        this.getContinuousSegments().length < 3 &&
+        this.getContinuousSegments().length < CONTINUOUS_WINDOW_SEGMENTS &&
         !this.continuousChapterEnded
       ) {
         this.ensureInitialContinuousSecond(loadId)
@@ -1604,7 +1693,7 @@
       const last = this.getContinuousLastSegment()
       if (
         !last ||
-        segments.length >= 3 ||
+        segments.length >= CONTINUOUS_WINDOW_SEGMENTS ||
         this.continuousChapterEnded ||
         this._continuousInitialSecondPending
       ) {
@@ -1655,7 +1744,7 @@
             }, 80)
           }
           if (
-            this.getContinuousSegments().length < 3 &&
+            this.getContinuousSegments().length < CONTINUOUS_WINDOW_SEGMENTS &&
             !this.continuousChapterEnded
           ) {
             this.ensureInitialContinuousSecond(targetLoadId)
@@ -1843,6 +1932,11 @@
       this._requestedScrollTop = target
       this.scrollTop = this.toReaderLayoutPx(target)
     },
+    setContinuousSpacerScrollHeight(height) {
+      const actualHeight = Math.max(0, normalizeNumber(height, 0))
+      this._continuousSpacerScrollHeight = actualHeight
+      this.continuousSpacerHeight = this.toReaderLayoutPx(actualHeight)
+    },
     clearContinuousRemovedPreviousCache() {
       this._continuousPreparedRemovedPrev = null
       this._continuousRemovedPrevLoadingKey = ''
@@ -1958,6 +2052,66 @@
       } else {
         this._continuousUnlockTimer = setTimeout(release, wait)
       }
+    },
+    releaseContinuousScrollLockDroppingQueuedInput(loadId) {
+      this.clearContinuousLayoutReleaseWait()
+      if (this._continuousUnlockTimer) {
+        clearTimeout(this._continuousUnlockTimer)
+        this._continuousUnlockTimer = null
+      }
+      const waitForQuietInput = () => {
+        this._continuousUnlockTimer = null
+        if (
+          this._chapterLoadId !== loadId ||
+          !this._readerActive ||
+          this.pageMode ||
+          !this.continuousScrollLocked
+        ) {
+          return
+        }
+        const now = Date.now()
+        const quietFor = now - (this._continuousShieldLastInputAt || 0)
+        // 当前手势仍在进行时不解锁；固件漏发 touchend 时，以一段时间
+        // 没有新输入作为兜底，避免阅读页永久锁住。
+        if (this._continuousShieldTouching && quietFor >= 280) {
+          this._continuousShieldTouching = false
+        }
+        if (this._continuousShieldTouching || quietFor < 160) {
+          this._continuousUnlockTimer = setTimeout(
+            waitForQuietInput,
+            Math.max(40, 160 - Math.min(160, quietFor))
+          )
+          return
+        }
+
+        // 正文接入时已经保持了当前视觉位置，这里只继续保护几帧来
+        // 排空旧惯性事件。不能再写 scroll-top，否则异步布局完成后会
+        // 把已经正确的位置拉回旧锚点，表现为先接好、随后又咯噔错位。
+        this._continuousLastScrollDirection = 0
+        const settledAt = Date.now()
+        this._continuousUnlockTimer = setTimeout(() => {
+          this._continuousUnlockTimer = null
+          if (
+            this._chapterLoadId !== loadId ||
+            !this._readerActive ||
+            this.pageMode ||
+            !this.continuousScrollLocked
+          ) {
+            return
+          }
+          if (
+            this._continuousShieldTouching ||
+            (this._continuousShieldLastInputAt || 0) > settledAt
+          ) {
+            waitForQuietInput()
+            return
+          }
+          this._continuousEdgeIgnoreUntil = Date.now() + 220
+          this._continuousDiscardScrollUntil = Date.now() + 220
+          this.releaseContinuousScrollLock(loadId, 0, true)
+        }, 140)
+      }
+      this._continuousUnlockTimer = setTimeout(waitForQuietInput, 40)
     },
     releaseContinuousScrollLockAfterLayout(loadId, direction, anchorTarget) {
       this.clearContinuousLayoutReleaseWait()
@@ -2106,12 +2260,37 @@
         900
       )
     },
+    finishContinuousStableMutation(loadId) {
+      if (
+        this._chapterLoadId !== loadId ||
+        !this._readerActive ||
+        this.pageMode
+      ) {
+        return
+      }
+      this._continuousTransitioning = false
+      this._pageAtBottom = false
+      // 窗口结构与对应滚动坐标已经同步完成。这里只刷新边界数据，
+      // 短暂冷却用于忽略旧内容的 scrolltop/scrollbottom 回调。
+      this._continuousEdgeIgnoreUntil = Date.now() + 120
+      this.refreshScrollMetricsSoon()
+      this.saveProgressThrottled()
+      if (this.continuousScrollLocked) {
+        this.releaseContinuousScrollLockDroppingQueuedInput(loadId)
+      } else if (this.autoMode) {
+        this.resumeAutoMode(80)
+      }
+    },
     applyContinuousNext(segment) {
       const segments = this.getContinuousSegments()
       const first = segments[0]
       if (!first || segments.length < 2 || !segment) {
         this._continuousTransitioning = false
-        this.releaseContinuousScrollLock(this._chapterLoadId, 0)
+        if (this.continuousScrollLocked) {
+          this.releaseContinuousScrollLockDroppingQueuedInput(
+            this._chapterLoadId
+          )
+        }
         return
       }
       const loadId = this._chapterLoadId
@@ -2119,8 +2298,32 @@
         0,
         normalizeNumber(this._lastScrollY, 0)
       )
+      // 窗口尚未填满时只在末尾追加。新内容位于当前视口之外，
+      // 不影响已经显示的节点，也不需要锁滚动或校正位置。
+      if (segments.length < CONTINUOUS_WINDOW_SEGMENTS) {
+        this._continuousPreparedNext = null
+        this.setContinuousSegments(segments.concat(segment))
+        const nextLast = this.getContinuousLastSegment()
+        this.continuousChapterEnded =
+          !!nextLast && nextLast.end >= this._continuousFileSize
+        this.finishContinuousStableMutation(loadId)
+        return
+      }
+
       this.getContinuousSegmentHeight(this.getCurrentContinuousFirstId(), first.text, (height) => {
-        if (this._chapterLoadId !== loadId || this.pageMode) return
+        if (
+          this._chapterLoadId !== loadId ||
+          this.pageMode ||
+          !this._continuousTransitioning
+        ) {
+          return
+        }
+        const currentSegments = this.getContinuousSegments()
+        const currentFirst = currentSegments[0]
+        if (!currentFirst || currentFirst.segmentKey !== first.segmentKey) {
+          this._continuousTransitioning = false
+          return
+        }
         const removedHeight = Math.max(0, normalizeNumber(height, 0))
         const removedSegments = this._continuousRemovedSegments || []
         removedSegments.push({
@@ -2131,19 +2334,24 @@
           height: removedHeight,
         })
         this._continuousRemovedSegments = removedSegments
+        // 用等高占位接替即将删除的第一片。页面总坐标不变，当前
+        // scrollY 也不需要换算，这是历史版本下滚能够无缝接片的关键。
+        this.setContinuousSpacerScrollHeight(
+          normalizeNumber(this._continuousSpacerScrollHeight, 0) +
+            removedHeight
+        )
         this._continuousPreparedPrev = null
         this.clearContinuousRemovedPreviousCache()
         this._continuousPreparedNext = null
-        const nextWindow = segments.slice(1)
+        const nextWindow = currentSegments.slice(1)
         nextWindow.push(segment)
         this.setContinuousSegments(nextWindow)
-        // 固定三段窗口不再累积顶部空白。移除第一段后，把滚动坐标
-        // 同步减去它的实测高度，当前可见的 keyed 正文节点保持原位。
-        const target = Math.max(0, anchorScrollY - removedHeight)
-        this.setScrollTopFromReaderPx(target)
-        this._lastScrollY = target
-        this._autoScrollTop = target
-        this._continuousLockAnchor = target
+        // 不写 scroll-top，也不做异步二次校正；只清掉可能来自旧操作
+        // 的定位定时器，保证已接好的正文不会随后再次移动。
+        this.clearForceScrollTimer()
+        this._lastScrollY = anchorScrollY
+        this._autoScrollTop = anchorScrollY
+        this._continuousLockAnchor = anchorScrollY
         const nextFirst = this._continuousFirst
         const nextLast = this.getContinuousLastSegment()
         this.continuousChapterEnded =
@@ -2152,11 +2360,7 @@
         this.currentPageIndex = Math.floor(
           Math.max(0, Number(nextFirst && nextFirst.start) || 0) / PAGE_BYTES
         )
-        this._pageAtBottom = false
-        this._continuousEdgeIgnoreUntil = Date.now() + 280
-        this._continuousTransitioning = false
-        this.releaseContinuousScrollLockAfterLayout(loadId, 'next', target)
-        this.saveProgressThrottled()
+        this.finishContinuousStableMutation(loadId)
       })
     },
     readContinuousRange(meta, callback) {
@@ -2372,7 +2576,11 @@
         !segment.text.replace(/[\s\u3000]/g, '')
       ) {
         this._continuousTransitioning = false
-        this.releaseContinuousScrollLock(this._chapterLoadId, 0)
+        if (this.continuousScrollLocked) {
+          this.releaseContinuousScrollLockDroppingQueuedInput(
+            this._chapterLoadId
+          )
+        }
         return
       }
       const loadId = this._chapterLoadId
@@ -2384,28 +2592,32 @@
         0,
         normalizeNumber(removed.height, 0)
       )
-      const droppedLast = segments.length >= 3
+      const droppedLast = segments.length >= CONTINUOUS_WINDOW_SEGMENTS
         ? segments[segments.length - 1]
         : null
       if (droppedLast) this._continuousPreparedNext = droppedLast
       this._continuousPreparedPrev = null
       this.clearContinuousRemovedPreviousCache()
-      const kept = segments.slice(0, 2)
+      const kept = segments.slice(0, CONTINUOUS_WINDOW_SEGMENTS - 1)
+      this.setContinuousSpacerScrollHeight(
+        normalizeNumber(this._continuousSpacerScrollHeight, 0) -
+          removedHeight
+      )
       this.setContinuousSegments([segment].concat(kept))
       const removedSegments = this._continuousRemovedSegments || []
       removedSegments.pop()
       this._continuousRemovedSegments = removedSegments
+      // 上一片正文替换掉同高占位，页面总坐标保持不变。
+      this.clearForceScrollTimer()
+      this._lastScrollY = anchorScrollY
+      this._autoScrollTop = anchorScrollY
+      this._continuousLockAnchor = anchorScrollY
       const restoredLast = this.getContinuousLastSegment()
       this.continuousChapterEnded =
         !!restoredLast && restoredLast.end >= this._continuousFileSize
       this.currentPageText = segment.text
       this.currentPageIndex = Math.floor(segment.start / PAGE_BYTES)
-      this.finalizeContinuousPreviousAnchor(
-        segment,
-        anchorScrollY,
-        removedHeight,
-        loadId
-      )
+      this.finishContinuousStableMutation(loadId)
     },
     applyContinuousPrevious(segment) {
       const segments = this.getContinuousSegments()
@@ -2426,13 +2638,13 @@
         0,
         normalizeNumber(this._lastScrollY, 0)
       )
-      const droppedLast = segments.length >= 3
+      const droppedLast = segments.length >= CONTINUOUS_WINDOW_SEGMENTS
         ? segments[segments.length - 1]
         : null
       if (droppedLast) this._continuousPreparedNext = droppedLast
       this._continuousPreparedPrev = null
       this.clearContinuousRemovedPreviousCache()
-      const kept = segments.slice(0, 2)
+      const kept = segments.slice(0, CONTINUOUS_WINDOW_SEGMENTS - 1)
       this.setContinuousSegments([segment].concat(kept))
       const restoredLast = this.getContinuousLastSegment()
       this.continuousChapterEnded =
@@ -2446,7 +2658,7 @@
         loadId
       )
     },
-    advanceContinuousWindow() {
+    advanceContinuousWindow(dropQueuedInput) {
       if (this.pageMode || this._continuousTransitioning) return
       const last = this.getContinuousLastSegment()
       if (!last || this.getContinuousSegments().length < 2) {
@@ -2464,11 +2676,13 @@
       }
       const loadId = this._chapterLoadId
       this._continuousTransitioning = true
-      this.lockContinuousScroll()
+      if (dropQueuedInput) this.lockContinuousScroll()
       this.prepareContinuousNext((segment) => {
         if (!segment) {
           this._continuousTransitioning = false
-          this.releaseContinuousScrollLock(loadId, 0)
+          if (this.continuousScrollLocked) {
+            this.releaseContinuousScrollLockDroppingQueuedInput(loadId)
+          }
           return
         }
         this.applyContinuousNext(segment)
@@ -2497,20 +2711,26 @@
         cached: !!this._continuousPreparedRemovedPrev,
       })
       this._continuousTransitioning = true
-      this.lockContinuousScroll()
       if (removed && removed.end === first.start) {
+        // 上滚和下滚必须使用同一条输入隔离规则：一次手势只允许
+        // 完成一次窗口替换。即使上一片已经预读，也先锁住当前滚动，
+        // 否则残余惯性会在新结构上连续恢复多片并反复触发布局。
+        this.lockContinuousScroll()
         this.prepareContinuousRestoredPrevious(removed, (segment) => {
           if (!segment) {
             this._continuousTransitioning = false
-            this.releaseContinuousScrollLock(loadId, 0)
+            if (this.continuousScrollLocked) {
+              this.releaseContinuousScrollLockDroppingQueuedInput(loadId)
+            }
             return
           }
-          // 下滚路径也是准备好后立刻替换。上滚已由原生顶部边界停住，
-          // 正文准备好后立即插入，避免额外等待造成明显停顿。
           this.applyContinuousRestoredPrevious(segment, removed)
         })
         return
       }
+      // 旧进度直接落在章节中部时没有历史等高占位，首次向上只能测量
+      // 新插入段并恢复锚点；之后的正常往返都走上面的无校正路径。
+      this.lockContinuousScroll()
       this.prepareContinuousPrevious((segment) => {
         if (!segment) {
           this._continuousTransitioning = false
@@ -2524,6 +2744,14 @@
       if (this.continuousScrollLocked) {
         // 锁定前已经进入固件队列的残余滚动直接丢弃。不要在每个回调
         // 中写 scroll-top，否则实机会在两个位置之间反复刷新而闪烁。
+        // 但要刷新最后输入时间，让解锁逻辑等到整个旧回调队列安静，
+        // 不能只等手指松开就把同一批惯性事件放到新内容上执行。
+        this._continuousShieldLastInputAt = Date.now()
+        return
+      }
+      if (Date.now() < (this._continuousDiscardScrollUntil || 0)) {
+        // 解锁后极少数固件仍会补发旧 scroll 回调；它们属于上一次
+        // 已结束的手势，不能更新位置、进度，也不能再次触发换片。
         return
       }
       const y = Math.max(0, normalizeNumber(evt && evt.scrollY, 0))
@@ -2563,15 +2791,30 @@
       const first = this._continuousFirst
       const removedSegments = this._continuousRemovedSegments || []
       const removed = removedSegments[removedSegments.length - 1]
-      // 上一段仍提前两屏预读，但窗口替换只在真实 scrollY=0 边界
-      // 发生，和下滚触底完全对称。原生边界会先吃掉当前手势惯性。
-      const previousSwapDistance = 2
+      const spacer = Math.max(
+        0,
+        normalizeNumber(this._continuousSpacerScrollHeight, 0)
+      )
+      const hasRestorablePrevious =
+        !!removed && !!first && removed.end === first.start && spacer > 0
+      // 有等高占位时，当前正文的真实上边界位于 spacer 之后；必须在
+      // 进入占位空白前恢复上一篇。没有历史占位时仍以原生顶部为准。
+      const previousPrepareDistance = hasRestorablePrevious
+        ? spacer + viewport * 2
+        : viewport * 2
+      const previousSwapDistance = hasRestorablePrevious
+        ? spacer +
+          Math.max(
+            8,
+            this.toReaderRuntimePx(parseInt(this.readerStyle.lineHeight) || 48)
+          )
+        : 2
       const explicitManualUp =
         this._continuousLastScrollDirection < 0 && !!this._readerTouching
       const edgeCooling = Date.now() < (this._continuousEdgeIgnoreUntil || 0)
 
       // 上边界判断不能放在 48ms 的普通逻辑节流之后。下滚后的冷却只
-      // 忽略固件残留回调，用户明确按住反向上滑时必须立即响应。
+      // 忽略固件残留回调，用户仍按住进行的反向滚动必须立即响应。
       if (
         this._continuousHasUserScrolled &&
         this._continuousLastScrollDirection < 0 &&
@@ -2579,13 +2822,9 @@
         first.start > 0 &&
         (!edgeCooling || explicitManualUp)
       ) {
-        if (
-          y <= viewport * 2 &&
-          removed &&
-          removed.end === first.start
-        ) {
+        if (y <= previousPrepareDistance && hasRestorablePrevious) {
           this.prepareContinuousRestoredPrevious(removed)
-        } else if (y <= viewport * 2) {
+        } else if (y <= previousPrepareDistance) {
           this.prepareContinuousPrevious()
         }
 
@@ -2602,6 +2841,7 @@
           this.traceContinuousPrevious('boundary-lock', {
             scrollY: y,
             guard: previousSwapDistance,
+            spacer: spacer,
             upwardDelta: upwardDelta,
             touching: !!this._readerTouching,
             edgeCooling: edgeCooling,
@@ -2624,8 +2864,13 @@
       }
       this._continuousLastScrollProcessAt = now
       const remaining = Math.max(0, (this._maxScrollTop || 0) - y)
-      // 提前两屏预取，但不在滚动过程中改写已显示的三片文字。
-      if (remaining <= viewport * 2) {
+      // 距离底部两屏时只预读，不修改当前滚动结构。手动滚动真正触底
+      // 后再锁住这次手势、接入正文，并丢弃加载前已经排队的惯性事件。
+      if (
+        remaining <= viewport * 2 &&
+        this._continuousHasUserScrolled &&
+        !this.continuousChapterEnded
+      ) {
         this.prepareContinuousNext()
       }
       if (
@@ -2633,7 +2878,7 @@
         this._continuousHasUserScrolled &&
         !this.continuousChapterEnded
       ) {
-        this.advanceContinuousWindow()
+        this.advanceContinuousWindow(!this._autoTimer)
         return
       }
       if (this._continuousHasUserScrolled && y <= viewport) {
@@ -2642,7 +2887,11 @@
       this.saveProgressThrottled()
     },
     handleContinuousBottom() {
-      if (this.pageMode || this.continuousScrollLocked) return
+      if (this.pageMode) return
+      if (this.continuousScrollLocked) {
+        this._continuousShieldLastInputAt = Date.now()
+        return
+      }
       this._pageAtBottom = true
       this._continuousBottomScrollY = Math.max(
         0,
@@ -2651,10 +2900,14 @@
       if (this.continuousChapterEnded) return
       if (Date.now() < (this._continuousEdgeIgnoreUntil || 0)) return
       if (!this._continuousHasUserScrolled && !this.autoMode) return
-      this.advanceContinuousWindow()
+      this.advanceContinuousWindow(!this._autoTimer)
     },
     handleContinuousTop() {
-      if (this.pageMode || this.continuousScrollLocked) return
+      if (this.pageMode) return
+      if (this.continuousScrollLocked) {
+        this._continuousShieldLastInputAt = Date.now()
+        return
+      }
       if (!this._continuousHasUserScrolled) return
       // 程序校正后的 scrolltop 仍受冷却保护；用户明确按住向上滚到
       // 原生顶部时必须响应，不能让一次真实触顶事件被冷却期吞掉。
@@ -2672,6 +2925,8 @@
         this._continuousShieldLastInputAt = Date.now()
         return
       }
+      // touchstart 是明确的新一代手势，可立即结束旧事件屏蔽窗口。
+      this._continuousDiscardScrollUntil = 0
       this._readerTouching = true
       this._continuousHasUserScrolled = true
       this._continuousLastScrollProcessAt = 0
@@ -3178,7 +3433,7 @@
         if (last && last.end >= this._continuousFileSize) {
           if (fromAuto) this.goNextContinuousChapter()
         } else {
-          this.advanceContinuousWindow()
+          this.advanceContinuousWindow(false)
         }
         return
       }
@@ -3354,9 +3609,14 @@
           contentHeight += this.estimateTextHeight(segments[i].text || '')
         }
         const scale = this.getContinuousLayoutScale()
+        const spacer = Math.max(
+          0,
+          normalizeNumber(this._continuousSpacerScrollHeight, 0)
+        )
         return Math.max(
           0,
-          (contentHeight + 80) * scale -
+          spacer +
+            (contentHeight + 80) * scale -
             this.estimateViewportHeight()
         )
       }
@@ -3504,7 +3764,7 @@
         ) {
           return
         }
-        this.advanceContinuousWindow()
+        this.advanceContinuousWindow(false)
       })
     },
     runAutoScrollTick() {
@@ -3533,7 +3793,7 @@
         this._pageAtBottom = false
         this.clearAutoTimer()
         if (this._continuousPreparedNext) {
-          this.advanceContinuousWindow()
+          this.advanceContinuousWindow(false)
         } else {
           this.waitForAutoContinuousNext()
         }
@@ -3561,7 +3821,7 @@
         // 代码设置 scroll-top 到底时，部分设备不会派发 scrollbottom。
         // 已经抵达精确底部，自动模式才允许推进同一章的下一段。
         if (!this.continuousChapterEnded) {
-          this.advanceContinuousWindow()
+          this.advanceContinuousWindow(false)
         }
       }
     },
@@ -3879,6 +4139,7 @@
       this.catalogRangeTitle = '目录'
       this.catalogOpen = true
       this.catalogPrepare()
+      this.focusCatalogList(60)
     },
     catalogPrepare() {
       const total = this.totalChapters || 0
@@ -3919,6 +4180,7 @@
       const total = this.totalChapters || 0
       const count = Math.min(50, total - range.startIndex)
       this.catalogLoadPageTitles(range.startIndex, count)
+      this.focusCatalogList(60)
     },
     catalogLoadPageTitles(start, count) {
       const loadId = (this._catalogLoadId = (this._catalogLoadId || 0) + 1)
@@ -3967,13 +4229,16 @@
         this._catalogLoadId = (this._catalogLoadId || 0) + 1
         this.catalogShowRanges = true
         this.catalogChapters = []
+        this.focusCatalogList(60)
       } else {
         this.closeCatalog()
       }
     },
     closeCatalog() {
+      this.clearCatalogFocusTimer()
       this.catalogOpen = false
       this._catalogLoadId = (this._catalogLoadId || 0) + 1
+      this.focusCurrentScroll(80)
       this.resumeAutoMode(600)
     },
     catalogInput() {
@@ -4036,7 +4301,10 @@
         ? 0
         : Math.max(
             0,
-            Math.round(normalizeNumber(this._lastScrollY, 0))
+            Math.round(
+              normalizeNumber(this._lastScrollY, 0) -
+                normalizeNumber(this._continuousSpacerScrollHeight, 0)
+            )
           )
       return {
         id: this.bookId,
@@ -4289,6 +4557,10 @@
     width: 100%;
     flex-direction: column;
     align-items: center;
+    flex-shrink: 0;
+  }
+  .continuous-spacer {
+    width: 100%;
     flex-shrink: 0;
   }
   .continuous-next-chapter {
